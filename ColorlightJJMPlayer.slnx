@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ColorlightJJMPlayer.Core/ColorlightJJMPlayer.Core.csproj" />
+    <Project Path="src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ColorlightJJMPlayer.Tests/ColorlightJJMPlayer.Tests.csproj" />
+  </Folder>
+</Solution>

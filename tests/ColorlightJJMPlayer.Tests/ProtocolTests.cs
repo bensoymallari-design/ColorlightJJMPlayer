@@ -1,0 +1,73 @@
+using ColorlightJJMPlayer.Core;
+using Xunit;
+
+namespace ColorlightJJMPlayer.Tests;
+
+public class ProtocolTests
+{
+    [Fact]
+    public void BrightnessFrameLayout()
+    {
+        var frame = Protocol.BrightnessFrame(40);
+        Assert.Equal(77, frame.Length);
+        Assert.Equal(Protocol.DstMac, frame[..6]);
+        Assert.Equal(Protocol.SrcMac, frame[6..12]);
+        Assert.Equal(0x0A, frame[12]);
+        Assert.Equal(new byte[] { 40, 40, 40, 0xFF }, frame[13..17]);
+    }
+
+    [Fact]
+    public void SyncFrameLayout()
+    {
+        var frame = Protocol.SyncFrame(200);
+        Assert.Equal(112, frame.Length);
+        Assert.Equal(0x01, frame[12]);
+        Assert.Equal(0x07, frame[13]);
+        Assert.Equal(200, frame[35]);
+        Assert.Equal(0x05, frame[36]);
+        Assert.Equal(new byte[] { 200, 200, 200 }, frame[38..41]);
+    }
+
+    [Fact]
+    public void DiscoverSetsCardIndex()
+    {
+        var frame = Protocol.DiscoverFrame(3);
+        Assert.Equal(284, frame.Length);
+        Assert.Equal(0x07, frame[12]);
+        Assert.Equal(3, frame[16]);
+    }
+
+    [Fact]
+    public void PixelRowSplitsAndOrdersColor()
+    {
+        var pixels = Enumerable.Repeat(new byte[] { 10, 20, 30 }, 500).SelectMany(value => value).ToArray();
+        var frames = Protocol.PixelFrames(4, pixels, "BGR");
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(0x55, frames[0][12]);
+        Assert.Equal(new byte[] { 0, 4, 0, 0, 0x01, 0xF1, 0x08, 0x88 }, frames[0][13..21]);
+        Assert.Equal(new byte[] { 30, 20, 10 }, frames[0][21..24]);
+        Assert.Equal(new byte[] { 0, 3 }, frames[1][17..19]);
+        Assert.Equal(60, frames[1].Length);
+    }
+
+    [Fact]
+    public void ParseDiscoveryResponse()
+    {
+        var frame = new byte[1070];
+        Array.Fill(frame, (byte)0xFF, 0, 6);
+        Protocol.DstMac.CopyTo(frame, 6);
+        frame[12] = 0x08;
+        frame[13] = 0x05;
+        frame[15] = 10;
+        frame[16] = 16;
+        frame[13 + 22] = 128;
+        frame[13 + 24] = 64;
+        frame[13 + 85] = 2;
+        var info = Protocol.ParseResponse(frame, 0);
+        Assert.NotNull(info);
+        Assert.Equal(2, info.Index);
+        Assert.Equal(128, info.Width);
+        Assert.Equal(64, info.Height);
+        Assert.Equal("10.16", info.Firmware);
+    }
+}

@@ -1,0 +1,191 @@
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using ColorlightJJMPlayer.Core;
+
+namespace ColorlightJJMPlayer;
+
+public partial class MainWindow : Window
+{
+    private readonly PlayerEngine _engine = new();
+    private readonly DispatcherTimer _timer;
+    private WriteableBitmap? _preview;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        LoadInterfaces();
+        BrightnessSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Slider.ValueProperty)
+                BrightnessLabel.Text = $"Brightness {(int)BrightnessSlider.Value}";
+        };
+        BrightnessSlider.PointerReleased += (_, _) => Run(() =>
+        {
+            ApplySettings();
+            _engine.Configure(brightness: (int)BrightnessSlider.Value);
+        });
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _timer.Tick += (_, _) => RefreshView();
+        _timer.Start();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            _engine.Dispose();
+        };
+        RefreshView();
+    }
+
+    private void LoadInterfaces()
+    {
+        InterfaceBox.Items.Clear();
+        foreach (var item in FrameTransport.ListInterfaces())
+            InterfaceBox.Items.Add(item);
+        InterfaceBox.DisplayMemberBinding = new Avalonia.Data.Binding("Label");
+        if (InterfaceBox.ItemCount > 0)
+            InterfaceBox.SelectedIndex = 0;
+    }
+
+    private void OnDiscover(object? sender, RoutedEventArgs e) => Run(() =>
+    {
+        ApplySettings();
+        var iface = InterfaceBox.SelectedItem as InterfaceInfo;
+        _engine.Discover(iface?.Name ?? "", simulate: false);
+    });
+
+    private void OnPractice(object? sender, RoutedEventArgs e) => Run(() =>
+    {
+        ApplySettings();
+        _engine.Discover("", simulate: true);
+    });
+
+    private void OnPattern(object? sender, RoutedEventArgs e) => Run(() =>
+    {
+        ApplySettings();
+        if (sender is Button { Tag: string name })
+            _engine.ShowPattern(name);
+    });
+
+    private async void OnOpenImage(object? sender, RoutedEventArgs e)
+    {
+        var path = await PickFile("Images", ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"]);
+        if (path is null)
+            return;
+        Run(() =>
+        {
+            ApplySettings();
+            _engine.ShowImage(path, SelectedFit());
+        });
+    }
+
+    private async void OnOpenVideo(object? sender, RoutedEventArgs e)
+    {
+        var path = await PickFile("Videos", ["*.mp4", "*.mov", "*.mkv", "*.avi", "*.webm"]);
+        if (path is null)
+            return;
+        Run(() =>
+        {
+            ApplySettings();
+            _engine.ShowVideo(path, LoopBox.IsChecked == true, SelectedFit());
+        });
+    }
+
+    private void OnBlank(object? sender, RoutedEventArgs e) => Run(() => _engine.Blank());
+
+    private void OnStop(object? sender, RoutedEventArgs e) => Run(() => _engine.StopOutput());
+
+    private void ApplySettings()
+    {
+        var color = (ColorBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "RGB";
+        var fpsText = (FpsBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "20";
+        _engine.Configure(
+            width: (int)(WidthBox.Value ?? 128),
+            height: (int)(HeightBox.Value ?? 64),
+            brightness: (int)BrightnessSlider.Value,
+            colorOrder: color,
+            fps: int.Parse(fpsText),
+            duplicate: DuplicateBox.IsChecked == true);
+    }
+
+    private string SelectedFit() => (FitBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "contain";
+
+    private async Task<string?> PickFile(string title, string[] patterns)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(title) { Patterns = patterns }
+            ]
+        });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    private void Run(Action action)
+    {
+        try
+        {
+            ErrorText.Text = "";
+            action();
+            RefreshView();
+        }
+        catch (Exception ex)
+        {
+            ErrorText.Text = ex.Message;
+        }
+    }
+
+    private void RefreshView()
+    {
+        StatusText.Text = _engine.Simulating ? "Practice mode" : _engine.Connected ? (_engine.Sending ? "Sending to card" : "Card link open") : "Not connected";
+        SourceText.Text = _engine.Source;
+        FrameMeta.Text = $"{_engine.Width} × {_engine.Height} · {_engine.FramesSent} frames sent · {_engine.Fps} fps";
+        CardList.Text = _engine.Cards.Count == 0
+            ? (_engine.Connected ? "No receiving card answered on this port." : "")
+            : string.Join(Environment.NewLine, _engine.Cards.Select(card => card.Label));
+        if (!string.IsNullOrWhiteSpace(_engine.LastError))
+            ErrorText.Text = _engine.LastError;
+        UpdatePreview();
+    }
+
+    private void UpdatePreview()
+    {
+        var width = _engine.Width;
+        var height = _engine.Height;
+        var rgb = _engine.CopyFrame();
+        if (_preview is null || _preview.PixelSize.Width != width || _preview.PixelSize.Height != height)
+        {
+            _preview?.Dispose();
+            _preview = new WriteableBitmap(new Avalonia.PixelSize(width, height), new Avalonia.Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+            PreviewImage.Source = _preview;
+        }
+
+        using var buffer = _preview.Lock();
+        unsafe
+        {
+            var dest = (byte*)buffer.Address;
+            for (var y = 0; y < height; y++)
+            {
+                var row = dest + y * buffer.RowBytes;
+                for (var x = 0; x < width; x++)
+                {
+                    var src = (y * width + x) * 3;
+                    var dst = x * 4;
+                    row[dst] = rgb[src + 2];
+                    row[dst + 1] = rgb[src + 1];
+                    row[dst + 2] = rgb[src];
+                    row[dst + 3] = 255;
+                }
+            }
+        }
+    }
+}
