@@ -37,8 +37,8 @@ To build it yourself on a computer with the .NET 10 SDK:
 dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 ```
 
-1. Choose the Ethernet port that is cabled to the card.
-2. Press **Discover card**.
+1. Choose the real Ethernet port that is cabled to the card. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
+2. Press **Discover card**. The receiving card’s Ethernet light should be green. If it is off, the card has no link and the panel cannot show a picture.
 3. Set the panel width and height if the card reports the wrong size.
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
 5. Open an image or a video.

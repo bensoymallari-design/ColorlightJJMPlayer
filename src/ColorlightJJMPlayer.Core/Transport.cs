@@ -32,37 +32,130 @@ public static class FrameTransport
 
     public static IReadOnlyList<InterfaceInfo> ListInterfaces()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var pcapDevices = ListWindowsPcapDevices();
+            if (pcapDevices.Count > 0)
+                return pcapDevices;
+        }
+
         var found = new List<InterfaceInfo>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+            if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || IsIgnoredAdapter(nic.Name) || IsIgnoredAdapter(nic.Description))
                 continue;
+            if (nic.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ||
+                nic.Name.StartsWith("veth", StringComparison.OrdinalIgnoreCase) ||
+                nic.Name.StartsWith("br-", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var name = OperatingSystem.IsWindows()
                 ? (nic.Id.StartsWith("\\Device\\NPF_", StringComparison.OrdinalIgnoreCase) ? nic.Id : "\\Device\\NPF_" + nic.Id)
                 : nic.Name;
-            if (name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("veth", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("br-", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var wired = nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
                 or NetworkInterfaceType.GigabitEthernet
                 or NetworkInterfaceType.FastEthernetT
                 or NetworkInterfaceType.FastEthernetFx;
             var up = nic.OperationalStatus == OperationalStatus.Up;
             var kind = wired ? "Ethernet" : nic.NetworkInterfaceType.ToString();
-            var label = OperatingSystem.IsWindows()
-                ? $"{nic.Name} · {kind} · {(up ? "up" : "down")}"
-                : $"{nic.Name} · {kind} · {(up ? "up" : "down")}";
-            found.Add(new InterfaceInfo(name, label, up, wired));
+            found.Add(new InterfaceInfo(name, $"{nic.Name} · {kind} · {(up ? "up" : "down")}", up, wired));
         }
 
-        return found
+        return Sort(found);
+    }
+
+    public static bool IsIgnoredAdapter(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        string[] markers =
+        [
+            "QoS Packet Scheduler",
+            "WFP ",
+            "LightWeight Filter",
+            "Lightweight Filter",
+            "Native WiFi Filter",
+            "WAN Miniport",
+            "Bluetooth",
+            "Wi-Fi Direct",
+            "Hosted Network",
+            "Kernel Debug",
+            "Virtual Adapter",
+            "Loopback"
+        ];
+        if (text.StartsWith("Local Area Connection*", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return markers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IReadOnlyList<InterfaceInfo> ListWindowsPcapDevices()
+    {
+        var found = new List<InterfaceInfo>();
+        try
+        {
+            var errbuf = new byte[256];
+            if (Npcap.pcap_findalldevs(out var head, errbuf) != 0 || head == IntPtr.Zero)
+                return found;
+
+            try
+            {
+                var adapters = NetworkInterface.GetAllNetworkInterfaces();
+                var ptr = head;
+                while (ptr != IntPtr.Zero)
+                {
+                    var item = Marshal.PtrToStructure<PcapIf>(ptr);
+                    var device = Marshal.PtrToStringAnsi(item.Name) ?? "";
+                    var description = Marshal.PtrToStringAnsi(item.Description) ?? device;
+                    ptr = item.Next;
+                    if (string.IsNullOrWhiteSpace(device) || (item.Flags & 1) != 0)
+                        continue;
+                    if (IsIgnoredAdapter(description) || IsIgnoredAdapter(device))
+                        continue;
+
+                    var nic = MatchAdapter(adapters, device);
+                    var up = nic?.OperationalStatus == OperationalStatus.Up;
+                    var wired = nic is null || nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
+                        or NetworkInterfaceType.GigabitEthernet
+                        or NetworkInterfaceType.FastEthernetT
+                        or NetworkInterfaceType.FastEthernetFx
+                        or NetworkInterfaceType.Unknown;
+                    var friendly = nic?.Name ?? description;
+                    var speed = nic is { Speed: > 0 } ? $" · {nic.Speed / 1_000_000} Mb/s" : "";
+                    found.Add(new InterfaceInfo(
+                        device,
+                        $"{friendly} · {(wired ? "Ethernet" : nic?.NetworkInterfaceType.ToString() ?? "Adapter")} · {(up ? "up" : "down")}{speed}",
+                        up,
+                        wired));
+                }
+            }
+            finally
+            {
+                Npcap.pcap_freealldevs(head);
+            }
+        }
+        catch (DllNotFoundException)
+        {
+            return [];
+        }
+
+        return Sort(found);
+    }
+
+    private static NetworkInterface? MatchAdapter(NetworkInterface[] adapters, string device)
+    {
+        var guidStart = device.LastIndexOf('{');
+        var guid = guidStart >= 0 ? device[guidStart..] : device;
+        return adapters.FirstOrDefault(nic =>
+            guid.Equals(nic.Id, StringComparison.OrdinalIgnoreCase) ||
+            device.Contains(nic.Id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IReadOnlyList<InterfaceInfo> Sort(List<InterfaceInfo> found) =>
+        found
             .OrderByDescending(item => item.Wired)
             .ThenByDescending(item => item.Up)
             .ThenBy(item => item.Label)
             .ToList();
-    }
 
     public static IFrameLink Open(string iface)
     {
@@ -299,6 +392,16 @@ internal struct PcapPkthdr
     public uint Len;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct PcapIf
+{
+    public IntPtr Next;
+    public IntPtr Name;
+    public IntPtr Description;
+    public IntPtr Addresses;
+    public uint Flags;
+}
+
 internal static class Libc
 {
     public const int AfPacket = 17;
@@ -359,4 +462,10 @@ internal static class Npcap
 
     [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern void pcap_close(IntPtr handle);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int pcap_findalldevs(out IntPtr alldevs, byte[] errbuf);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void pcap_freealldevs(IntPtr alldevs);
 }
