@@ -43,6 +43,9 @@ public partial class MainWindow : Window
             var color = (ColorBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "RGB";
             _engine.Configure(colorOrder: color);
         });
+        FitBox.SelectionChanged += (_, _) => Run(() => _engine.SetFit(SelectedFit()));
+        WidthBox.ValueChanged += (_, _) => Run(ApplySettings);
+        HeightBox.ValueChanged += (_, _) => Run(ApplySettings);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (_, _) => RefreshView();
         _timer.Start();
@@ -122,7 +125,6 @@ public partial class MainWindow : Window
             return;
         WidthBox.Value = _engine.Width;
         HeightBox.Value = _engine.Height;
-        DuplicateBox.IsChecked = _engine.Duplicate;
     }
 
     private void ApplySettings()

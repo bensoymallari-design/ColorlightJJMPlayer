@@ -93,6 +93,44 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void LandscapeImageCoversATallPanel()
+    {
+        var source = new byte[640 * 360 * 3];
+        for (var i = 0; i < source.Length; i += 3)
+        {
+            source[i] = 200;
+            source[i + 1] = 40;
+            source[i + 2] = 10;
+        }
+
+        var contain = PanelMedia.Fit(source, 640, 360, 192, 512, "contain");
+        Assert.Equal(192 * 512 * 3, contain.Length);
+        Assert.Equal(0, contain[0]);
+        var middle = ((256 * 192) + 96) * 3;
+        Assert.Equal(200, contain[middle]);
+
+        var cover = PanelMedia.Fit(source, 640, 360, 192, 512, "cover");
+        Assert.Equal(200, cover[0]);
+        Assert.Equal(200, cover[cover.Length - 3]);
+
+        var stretch = PanelMedia.Fit(source, 640, 360, 192, 512, "stretch");
+        Assert.Equal(200, stretch[0]);
+        Assert.Equal(200, stretch[stretch.Length - 3]);
+    }
+
+    [Fact]
+    public void SameSizeConfigureKeepsTheCurrentPicture()
+    {
+        using var engine = new PlayerEngine();
+        engine.Discover("", simulate: true);
+        engine.ShowPattern("red");
+        var before = engine.CopyFrame();
+        engine.Configure(width: engine.Width, height: engine.Height, brightness: 90);
+        Assert.Equal(before, engine.CopyFrame());
+        engine.StopOutput();
+    }
+
+    [Fact]
     public void FrameRepeatsRowsAndKeepsSyncLast()
     {
         var pixels = new byte[4 * 2 * 3];
