@@ -1,0 +1,351 @@
+namespace ColorlightJJMPlayer.Core;
+
+public sealed class PlayerEngine : IDisposable
+{
+    private readonly object _gate = new();
+    private IFrameLink? _link;
+    private CancellationTokenSource? _stop;
+    private Task? _loop;
+    private VideoDecoder? _video;
+    private byte[] _frame = new byte[128 * 64 * 3];
+
+    public bool Connected { get; private set; }
+    public bool Simulating { get; private set; }
+    public string Iface { get; private set; } = "";
+    public int Width { get; private set; } = 128;
+    public int Height { get; private set; } = 64;
+    public int Brightness { get; private set; } = 180;
+    public string ColorOrder { get; private set; } = "RGB";
+    public int Fps { get; private set; } = 20;
+    public bool Duplicate { get; private set; } = true;
+    public string Source { get; private set; } = "Idle";
+    public bool Sending { get; private set; }
+    public int FramesSent { get; private set; }
+    public string LastError { get; private set; } = "";
+    public IReadOnlyList<ReceiverInfo> Cards { get; private set; } = [];
+
+    public byte[] CopyFrame()
+    {
+        lock (_gate)
+            return (byte[])_frame.Clone();
+    }
+
+    public IReadOnlyList<ReceiverInfo> Discover(string iface, bool simulate)
+    {
+        IFrameLink link;
+        List<ReceiverInfo> cards;
+        if (simulate)
+        {
+            link = new SimulatedLink();
+            cards =
+            [
+                new ReceiverInfo(0, 0x05, 10, 16, 128, 64, 0, 0)
+            ];
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(iface))
+                throw new TransportException("Choose the Ethernet port that is cabled to the receiving card.");
+            link = FrameTransport.Open(iface);
+            try
+            {
+                cards = Probe(link);
+            }
+            catch
+            {
+                link.Dispose();
+                throw;
+            }
+        }
+
+        StopOutput();
+        CloseLink();
+        lock (_gate)
+        {
+            _link = link;
+            Connected = true;
+            Simulating = simulate;
+            Iface = simulate ? "simulation" : iface;
+            Cards = cards;
+            LastError = "";
+            FramesSent = 0;
+            if (cards.Count > 0)
+            {
+                var width = cards.Max(card => card.Width);
+                var height = cards.Max(card => card.Height);
+                if (width is > 0 and <= 2048 && height is > 0 and <= 2048)
+                    ResizeLocked(width, height);
+                if (!simulate)
+                    Duplicate = cards.Any(card => card.FirmwareMajor >= 13);
+            }
+
+            Source = simulate ? "Practice card ready" : cards.Count > 0 ? "Card found" : "No card answered";
+        }
+
+        return cards;
+    }
+
+    public void Configure(int? width = null, int? height = null, int? brightness = null, string? colorOrder = null, int? fps = null, bool? duplicate = null)
+    {
+        lock (_gate)
+        {
+            if (width is not null || height is not null)
+                ResizeLocked(width ?? Width, height ?? Height);
+            if (brightness is not null)
+                Brightness = Math.Clamp(brightness.Value, 0, 255);
+            if (colorOrder is not null)
+            {
+                var order = colorOrder.ToUpperInvariant();
+                if (Array.IndexOf(Protocol.ColorOrders, order) < 0)
+                    throw new ArgumentException("Unknown color order.");
+                ColorOrder = order;
+            }
+            if (fps is not null)
+                Fps = Math.Clamp(fps.Value, 1, 60);
+            if (duplicate is not null)
+                Duplicate = duplicate.Value;
+        }
+    }
+
+    public void ShowPattern(string name)
+    {
+        lock (_gate)
+        {
+            CloseVideoLocked();
+            _frame = Patterns.Render(name, Width, Height);
+            Source = $"Pattern · {name}";
+        }
+        EnsureOutput();
+    }
+
+    public void ShowImage(string path, string mode)
+    {
+        int width, height;
+        lock (_gate)
+        {
+            width = Width;
+            height = Height;
+        }
+        var frame = PanelMedia.FitImage(path, width, height, mode);
+        lock (_gate)
+        {
+            CloseVideoLocked();
+            _frame = frame;
+            Source = "Image";
+        }
+        EnsureOutput();
+    }
+
+    public void ShowVideo(string path, bool loop, string mode)
+    {
+        lock (_gate)
+        {
+            CloseVideoLocked();
+            _video = new VideoDecoder(path, Width, Height, Fps, loop, mode);
+            Source = "Video";
+        }
+        EnsureOutput();
+    }
+
+    public void Blank() => ShowPattern("black");
+
+    public void StopOutput()
+    {
+        CancellationTokenSource? stop;
+        Task? loop;
+        lock (_gate)
+        {
+            stop = _stop;
+            loop = _loop;
+            _stop = null;
+            _loop = null;
+        }
+        stop?.Cancel();
+        try { loop?.Wait(TimeSpan.FromSeconds(2)); } catch { /* The output loop is stopping. */ }
+        stop?.Dispose();
+        lock (_gate)
+        {
+            CloseVideoLocked();
+            Sending = false;
+            if (Source != "Idle")
+                Source = "Stopped";
+        }
+    }
+
+    public void Disconnect()
+    {
+        StopOutput();
+        CloseLink();
+        lock (_gate)
+        {
+            Connected = false;
+            Simulating = false;
+            Iface = "";
+            Cards = [];
+            Source = "Idle";
+            FramesSent = 0;
+        }
+    }
+
+    public void Dispose() => Disconnect();
+
+    private void EnsureOutput()
+    {
+        lock (_gate)
+        {
+            if (!Connected || _link is null)
+                throw new TransportException("Discover a receiving card, or start practice mode, before sending pixels.");
+            if (_loop is { IsCompleted: false })
+            {
+                Sending = true;
+                return;
+            }
+
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            Sending = true;
+            LastError = "";
+            _loop = Task.Run(() => Run(token), token);
+        }
+    }
+
+    private void Run(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            var started = DateTime.UtcNow;
+            try
+            {
+                Tick();
+            }
+            catch (Exception ex)
+            {
+                lock (_gate)
+                {
+                    LastError = ex.Message;
+                    Sending = false;
+                }
+                break;
+            }
+
+            int fps;
+            lock (_gate) fps = Fps;
+            var delay = TimeSpan.FromSeconds(1.0 / fps) - (DateTime.UtcNow - started);
+            if (delay > TimeSpan.Zero)
+                token.WaitHandle.WaitOne(delay);
+        }
+    }
+
+    private void Tick()
+    {
+        VideoDecoder? video;
+        lock (_gate) video = _video;
+        if (video is not null)
+        {
+            var next = video.Read();
+            lock (_gate)
+            {
+                if (next is null)
+                {
+                    CloseVideoLocked();
+                    Source = "Video ended";
+                }
+                else
+                {
+                    _frame = next;
+                }
+            }
+        }
+        SendCurrent();
+    }
+
+    private void SendCurrent()
+    {
+        IFrameLink link;
+        byte[] frame;
+        int width, height, brightness;
+        string order;
+        bool duplicate;
+        lock (_gate)
+        {
+            if (_link is null)
+                throw new TransportException("The Ethernet link is closed.");
+            link = _link;
+            frame = _frame;
+            width = Width;
+            height = Height;
+            brightness = Brightness;
+            order = ColorOrder;
+            duplicate = Duplicate;
+        }
+
+        var repeats = duplicate ? 2 : 1;
+        var bright = Protocol.BrightnessFrame(brightness);
+        var sync = Protocol.SyncFrame(brightness);
+        for (var i = 0; i < repeats; i++)
+            link.Send(bright);
+
+        var rowBytes = width * 3;
+        for (var row = 0; row < height; row++)
+        {
+            foreach (var packet in Protocol.PixelFrames(row, frame.AsSpan(row * rowBytes, rowBytes), order))
+                link.Send(packet);
+        }
+
+        for (var i = 0; i < repeats; i++)
+            link.Send(sync);
+
+        lock (_gate) FramesSent++;
+    }
+
+    private void ResizeLocked(int width, int height)
+    {
+        Width = Math.Clamp(width, 1, 2048);
+        Height = Math.Clamp(height, 1, 2048);
+        _frame = new byte[Width * Height * 3];
+    }
+
+    private void CloseVideoLocked()
+    {
+        _video?.Dispose();
+        _video = null;
+    }
+
+    private void CloseLink()
+    {
+        _link?.Dispose();
+        _link = null;
+    }
+
+    private static List<ReceiverInfo> Probe(IFrameLink link)
+    {
+        var cards = new List<ReceiverInfo>();
+        for (var index = 0; index < 16; index++)
+        {
+            var found = Ask(link, index, index == 0 ? 3 : 1);
+            if (found is null)
+                break;
+            cards.Add(found);
+        }
+        return cards;
+    }
+
+    private static ReceiverInfo? Ask(IFrameLink link, int index, int attempts)
+    {
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            link.Send(Protocol.DiscoverFrame(index));
+            var deadline = DateTime.UtcNow.AddMilliseconds(250);
+            while (DateTime.UtcNow < deadline)
+            {
+                var packet = link.Receive(deadline - DateTime.UtcNow);
+                if (packet is null)
+                    continue;
+                var parsed = Protocol.ParseResponse(packet, index);
+                if (parsed is not null)
+                    return parsed;
+            }
+        }
+        return null;
+    }
+}
