@@ -12,6 +12,9 @@ public sealed class PlayerEngine : IDisposable
     private byte[] _frame = new byte[128 * 64 * 3];
     private DateTime _rateWindowStart = DateTime.UtcNow;
     private int _rateWindowFrames;
+    private string? _mediaPath;
+    private string _mediaKind = "";
+    private bool _videoLoop = true;
 
     public bool Connected { get; private set; }
     public bool Simulating { get; private set; }
@@ -22,6 +25,7 @@ public sealed class PlayerEngine : IDisposable
     public string ColorOrder { get; private set; } = "RGB";
     public int Fps { get; private set; } = 20;
     public bool Duplicate { get; private set; } = true;
+    public string FitMode { get; private set; } = "cover";
     public string Source { get; private set; } = "Idle";
     public bool Sending { get; private set; }
     public int FramesSent { get; private set; }
@@ -86,8 +90,8 @@ public sealed class PlayerEngine : IDisposable
                 var height = cards.Max(card => card.Height);
                 if (width is > 0 and <= 2048 && height is > 0 and <= 2048)
                     ResizeLocked(width, height);
-                if (!simulate)
-                    Duplicate = cards.Any(card => card.FirmwareMajor >= 13);
+                // Leave Repeat packets as the user set it. This 5A-75E holds a
+                // steady picture only when those repeated packets are off.
             }
 
             Source = simulate ? "Practice card ready" : cards.Count > 0 ? "Card found" : "No card answered";
@@ -100,10 +104,11 @@ public sealed class PlayerEngine : IDisposable
 
     public void Configure(int? width = null, int? height = null, int? brightness = null, string? colorOrder = null, int? fps = null, bool? duplicate = null)
     {
+        var resized = false;
         lock (_gate)
         {
             if (width is not null || height is not null)
-                ResizeLocked(width ?? Width, height ?? Height);
+                resized = ResizeLocked(width ?? Width, height ?? Height);
             if (brightness is not null)
                 Brightness = Math.Clamp(brightness.Value, 0, 255);
             if (colorOrder is not null)
@@ -118,6 +123,17 @@ public sealed class PlayerEngine : IDisposable
             if (duplicate is not null)
                 Duplicate = duplicate.Value;
         }
+
+        if (resized)
+            ReloadMedia();
+    }
+
+    public void SetFit(string mode)
+    {
+        var fit = NormalizeFit(mode);
+        lock (_gate)
+            FitMode = fit;
+        ReloadMedia();
     }
 
     public void ShowPattern(string name)
@@ -125,6 +141,8 @@ public sealed class PlayerEngine : IDisposable
         lock (_gate)
         {
             CloseVideoLocked();
+            _mediaPath = null;
+            _mediaKind = "";
             _frame = Patterns.Render(name, Width, Height);
             Source = $"Pattern · {name}";
         }
@@ -143,6 +161,9 @@ public sealed class PlayerEngine : IDisposable
         lock (_gate)
         {
             CloseVideoLocked();
+            _mediaPath = path;
+            _mediaKind = "image";
+            FitMode = NormalizeFit(mode);
             _frame = frame;
             Source = "Image";
         }
@@ -154,6 +175,10 @@ public sealed class PlayerEngine : IDisposable
         lock (_gate)
         {
             CloseVideoLocked();
+            _mediaPath = path;
+            _mediaKind = "video";
+            _videoLoop = loop;
+            FitMode = NormalizeFit(mode);
             _video = new VideoDecoder(path, Width, Height, Fps, loop, mode);
             Source = "Video";
         }
@@ -329,12 +354,49 @@ public sealed class PlayerEngine : IDisposable
             Thread.SpinWait(20);
     }
 
-    private void ResizeLocked(int width, int height)
+    private bool ResizeLocked(int width, int height)
     {
-        Width = Math.Clamp(width, 1, 2048);
-        Height = Math.Clamp(height, 1, 2048);
+        width = Math.Clamp(width, 1, 2048);
+        height = Math.Clamp(height, 1, 2048);
+        if (width == Width && height == Height && _frame.Length == width * height * 3)
+            return false;
+
+        Width = width;
+        Height = height;
         _frame = new byte[Width * Height * 3];
+        return true;
     }
+
+    private void ReloadMedia()
+    {
+        string? path;
+        string kind;
+        string fit;
+        bool loop;
+        bool connected;
+        lock (_gate)
+        {
+            path = _mediaPath;
+            kind = _mediaKind;
+            fit = FitMode;
+            loop = _videoLoop;
+            connected = Connected;
+        }
+
+        if (!connected || path is null)
+            return;
+        if (kind == "image")
+            ShowImage(path, fit);
+        else if (kind == "video")
+            ShowVideo(path, loop, fit);
+    }
+
+    private static string NormalizeFit(string mode) => mode switch
+    {
+        "cover" => "cover",
+        "stretch" => "stretch",
+        _ => "contain"
+    };
 
     private void CloseVideoLocked()
     {

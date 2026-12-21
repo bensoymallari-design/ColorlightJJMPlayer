@@ -41,8 +41,8 @@ dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r 
 2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power. The player fills in the width and height reported by the card. Send that full size. A smaller size lights only part of the panel.
 3. Change the width and height only if the card reports the wrong size. A vertical cabinet file is stored on the card. Send the width and height the card reports. This player does not rotate the picture.
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
-5. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. If unplugging and replugging the cable shows the full picture for a fraction of a second and then the picture disappears, the card accepted a frame and the following frames did not hold it. Firmware 13 and newer needs **Repeat packets** left on. The player sends each frame as one burst, then waits 1 ms before the sync packet so the card can store the last row. Unplugging the cable does not require Discover again; the player keeps trying and resumes when the cable is back.
-6. Open an image or a video.
+5. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. On this 5A-75E with firmware 17.72, leave **Repeat packets** off. Discover leaves that choice as you set it.
+6. Open an image or a video. **Fill and crop** is the default, so the picture covers the panel. **Fit inside the panel** keeps the whole picture and leaves black bars. Changing Fit, width, or height refits the image or video that is already open.
 
 **Practice without a card** runs the same controls against a pretend 128×64 panel.
 
