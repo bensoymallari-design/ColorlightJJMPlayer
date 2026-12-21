@@ -32,6 +32,17 @@ public partial class MainWindow : Window
             ApplySettings();
             _engine.Configure(brightness: (int)BrightnessSlider.Value);
         });
+        FpsBox.SelectionChanged += (_, _) => Run(() =>
+        {
+            var fpsText = (FpsBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "20";
+            _engine.Configure(fps: int.Parse(fpsText));
+        });
+        DuplicateBox.IsCheckedChanged += (_, _) => Run(() => _engine.Configure(duplicate: DuplicateBox.IsChecked == true));
+        ColorBox.SelectionChanged += (_, _) => Run(() =>
+        {
+            var color = (ColorBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "RGB";
+            _engine.Configure(colorOrder: color);
+        });
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (_, _) => RefreshView();
         _timer.Start();
@@ -166,7 +177,8 @@ public partial class MainWindow : Window
                 : _engine.Sending ? "Sending, no card answered"
                 : _engine.Connected ? "No card answered" : "Not connected";
         SourceText.Text = _engine.Source;
-        FrameMeta.Text = $"{_engine.Width} × {_engine.Height} · {_engine.FramesSent} frames sent · {_engine.Fps} fps";
+        var rate = _engine.MeasuredFps > 0 ? _engine.MeasuredFps : _engine.Fps;
+        FrameMeta.Text = $"{_engine.Width} × {_engine.Height} · {_engine.FramesSent} frames sent · {rate} fps · {_engine.LastSendMs} ms/frame";
         CardList.Text = _engine.Cards.Count == 0
             ? (_engine.Connected ? "No receiving card answered on this port." : "")
             : string.Join(Environment.NewLine, _engine.Cards.Select(card => card.Label));

@@ -15,7 +15,7 @@ LEDSetting and LEDUpgrade still configure and update the card. Player Master tal
 
 Cards are not all the same. If Discover finds nothing, the card may need its original sender or player, or a different protocol.
 
-The module wiring still has to be stored on the card once. On a Colorlight card that file is the receiving-card parameter file, usually `.rcvbp`, saved with LEDSetting. An `.rcg` file is a different brand’s format and does not configure a 5A-75E. Firmware from LEDUpgrade is needed only when the firmware already on the card cannot drive the modules. After the card is configured, this app can play content by itself.
+The module wiring still has to be stored on the card once. On a Colorlight card that file is the receiving-card parameter file, usually `.rcvbp`, saved with LEDSetting. An `.rcg` file is a different brand’s format and does not configure a 5A-75E. A vertical layout belongs in that saved file. If the same card shows a steady picture from the controller, the file is already doing that mapping, and this player only has to send the size the card reports. Firmware from LEDUpgrade is needed only when the firmware already on the card cannot drive the modules. After the card is configured, this app can play content by itself.
 
 ## What you need
 
@@ -39,9 +39,10 @@ dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r 
 
 1. Choose the adapter that is cabled to the card. If the cable is in a USB adapter, choose that USB adapter. The entry should say **up** and **1000 Mb/s**. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
 2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power. The player fills in the width and height reported by the card. Send that full size. A smaller size lights only part of the panel.
-3. Change the width and height only if the card reports the wrong size.
+3. Change the width and height only if the card reports the wrong size. A vertical cabinet file is stored on the card. Send the width and height the card reports. This player does not rotate the picture.
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
-5. Open an image or a video.
+5. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. If unplugging and replugging the cable shows the full picture for a fraction of a second and then the picture disappears, the card accepted a frame and the following frames did not hold it. Firmware 13 and newer needs **Repeat packets** left on. The player sends each frame as one burst, then waits 1 ms before the sync packet so the card can store the last row. Unplugging the cable does not require Discover again; the player keeps trying and resumes when the cable is back.
+6. Open an image or a video.
 
 **Practice without a card** runs the same controls against a pretend 128×64 panel.
 
