@@ -295,6 +295,10 @@ public sealed class PlayerEngine : IDisposable
                 link.Send(packet);
         }
 
+        // Firmware 13 and newer latches on the sync packet. Give the last rows a moment to leave the adapter first.
+        if (duplicate)
+            Thread.Sleep(1);
+
         for (var i = 0; i < repeats; i++)
             link.Send(sync);
 

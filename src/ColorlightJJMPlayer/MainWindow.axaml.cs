@@ -60,12 +60,14 @@ public partial class MainWindow : Window
         ApplySettings();
         var iface = InterfaceBox.SelectedItem as InterfaceInfo;
         _engine.Discover(iface?.Name ?? "", simulate: false);
+        ShowDiscoveredSize();
     });
 
     private void OnPractice(object? sender, RoutedEventArgs e) => Run(() =>
     {
         ApplySettings();
         _engine.Discover("", simulate: true);
+        ShowDiscoveredSize();
     });
 
     private void OnPattern(object? sender, RoutedEventArgs e) => Run(() =>
@@ -102,6 +104,15 @@ public partial class MainWindow : Window
     private void OnBlank(object? sender, RoutedEventArgs e) => Run(() => _engine.Blank());
 
     private void OnStop(object? sender, RoutedEventArgs e) => Run(() => _engine.StopOutput());
+
+    private void ShowDiscoveredSize()
+    {
+        if (_engine.Cards.Count == 0)
+            return;
+        WidthBox.Value = _engine.Width;
+        HeightBox.Value = _engine.Height;
+        DuplicateBox.IsChecked = _engine.Duplicate;
+    }
 
     private void ApplySettings()
     {

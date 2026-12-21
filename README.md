@@ -38,8 +38,8 @@ dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r 
 ```
 
 1. Choose the adapter that is cabled to the card. If the cable is in a USB adapter, choose that USB adapter. The entry should say **up** and **1000 Mb/s**. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
-2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power.
-3. Set the panel width and height if the card reports the wrong size.
+2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power. The player fills in the width and height reported by the card. Send that full size. A smaller size lights only part of the panel.
+3. Change the width and height only if the card reports the wrong size.
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
 5. Open an image or a video.
 
