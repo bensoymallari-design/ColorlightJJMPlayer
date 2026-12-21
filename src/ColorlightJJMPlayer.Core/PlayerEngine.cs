@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace ColorlightJJMPlayer.Core;
 
 public sealed class PlayerEngine : IDisposable
@@ -8,6 +10,8 @@ public sealed class PlayerEngine : IDisposable
     private Task? _loop;
     private VideoDecoder? _video;
     private byte[] _frame = new byte[128 * 64 * 3];
+    private DateTime _rateWindowStart = DateTime.UtcNow;
+    private int _rateWindowFrames;
 
     public bool Connected { get; private set; }
     public bool Simulating { get; private set; }
@@ -21,6 +25,8 @@ public sealed class PlayerEngine : IDisposable
     public string Source { get; private set; } = "Idle";
     public bool Sending { get; private set; }
     public int FramesSent { get; private set; }
+    public int MeasuredFps { get; private set; }
+    public int LastSendMs { get; private set; }
     public string LastError { get; private set; } = "";
     public IReadOnlyList<ReceiverInfo> Cards { get; private set; } = [];
     public int LastProbePackets { get; private set; }
@@ -70,6 +76,10 @@ public sealed class PlayerEngine : IDisposable
             Cards = cards;
             LastError = "";
             FramesSent = 0;
+            MeasuredFps = 0;
+            LastSendMs = 0;
+            _rateWindowFrames = 0;
+            _rateWindowStart = DateTime.UtcNow;
             if (cards.Count > 0)
             {
                 var width = cards.Max(card => card.Width);
@@ -220,15 +230,20 @@ public sealed class PlayerEngine : IDisposable
             try
             {
                 Tick();
+                lock (_gate)
+                {
+                    if (LastError.Length > 0)
+                        LastError = "";
+                }
             }
             catch (Exception ex)
             {
+                // A pulled cable makes the next sends fail. Keep the loop alive so
+                // plugging the cable back in resumes the picture without another Discover.
                 lock (_gate)
-                {
                     LastError = ex.Message;
-                    Sending = false;
-                }
-                break;
+                token.WaitHandle.WaitOne(50);
+                continue;
             }
 
             int fps;
@@ -282,27 +297,36 @@ public sealed class PlayerEngine : IDisposable
             duplicate = Duplicate;
         }
 
-        var repeats = duplicate ? 2 : 1;
-        var bright = Protocol.BrightnessFrame(brightness);
-        var sync = Protocol.SyncFrame(brightness);
-        for (var i = 0; i < repeats; i++)
-            link.Send(bright);
+        var packets = Protocol.BuildFrame(frame, width, height, brightness, order, duplicate);
+        var started = Stopwatch.GetTimestamp();
+        link.SendBurst(packets.BeforeSync);
 
-        var rowBytes = width * 3;
-        for (var row = 0; row < height; row++)
+        // The card latches when sync arrives. A sync that follows the last row too
+        // closely can land before that row is stored, and the panel then lights only part way.
+        WaitMicroseconds(1000);
+        link.SendBurst(packets.Sync);
+
+        var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        lock (_gate)
         {
-            foreach (var packet in Protocol.PixelFrames(row, frame.AsSpan(row * rowBytes, rowBytes), order))
-                link.Send(packet);
+            FramesSent++;
+            LastSendMs = elapsedMs;
+            _rateWindowFrames++;
+            var window = DateTime.UtcNow - _rateWindowStart;
+            if (window >= TimeSpan.FromSeconds(1))
+            {
+                MeasuredFps = (int)Math.Round(_rateWindowFrames / window.TotalSeconds);
+                _rateWindowFrames = 0;
+                _rateWindowStart = DateTime.UtcNow;
+            }
         }
+    }
 
-        // Firmware 13 and newer latches on the sync packet. Give the last rows a moment to leave the adapter first.
-        if (duplicate)
-            Thread.Sleep(1);
-
-        for (var i = 0; i < repeats; i++)
-            link.Send(sync);
-
-        lock (_gate) FramesSent++;
+    private static void WaitMicroseconds(int microseconds)
+    {
+        var until = Stopwatch.GetTimestamp() + microseconds * Stopwatch.Frequency / 1_000_000;
+        while (Stopwatch.GetTimestamp() < until)
+            Thread.SpinWait(20);
     }
 
     private void ResizeLocked(int width, int height)

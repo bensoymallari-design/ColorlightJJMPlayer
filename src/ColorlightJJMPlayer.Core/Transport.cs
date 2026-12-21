@@ -29,6 +29,12 @@ public interface IFrameLink : IDisposable
 {
     void Send(byte[] frame);
     byte[]? Receive(TimeSpan timeout);
+
+    void SendBurst(IReadOnlyList<byte[]> frames)
+    {
+        foreach (var frame in frames)
+            Send(frame);
+    }
 }
 
 public static class FrameTransport
@@ -376,6 +382,73 @@ internal sealed class WindowsLink : IFrameLink
             throw new TransportException("Npcap failed to send a frame.");
     }
 
+    public void SendBurst(IReadOnlyList<byte[]> frames)
+    {
+        if (frames.Count == 0)
+            return;
+
+        // One kernel call per row is slow enough that a 192×512 frame can miss
+        // the card's latch window. Queue the whole burst and hand it to Npcap once.
+        uint bytes = 0;
+        foreach (var frame in frames)
+            bytes += (uint)frame.Length + 32;
+
+        IntPtr queue;
+        try
+        {
+            queue = Npcap.pcap_sendqueue_alloc(bytes);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            foreach (var frame in frames)
+                Send(frame);
+            return;
+        }
+
+        if (queue == IntPtr.Zero)
+        {
+            foreach (var frame in frames)
+                Send(frame);
+            return;
+        }
+
+        var queuedOk = true;
+        try
+        {
+            foreach (var frame in frames)
+            {
+                var header = new PcapPkthdr
+                {
+                    CapLen = (uint)frame.Length,
+                    Len = (uint)frame.Length
+                };
+                if (Npcap.pcap_sendqueue_queue(queue, ref header, frame) != 0)
+                {
+                    queuedOk = false;
+                    break;
+                }
+            }
+
+            if (queuedOk)
+            {
+                var queued = Marshal.PtrToStructure<PcapSendQueue>(queue);
+                var sent = Npcap.pcap_sendqueue_transmit(_handle, queue, 0);
+                if (sent < queued.Len)
+                    queuedOk = false;
+            }
+        }
+        finally
+        {
+            Npcap.pcap_sendqueue_destroy(queue);
+        }
+
+        if (!queuedOk)
+        {
+            foreach (var frame in frames)
+                Send(frame);
+        }
+    }
+
     public byte[]? Receive(TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
@@ -431,6 +504,14 @@ internal struct TimeVal
     // Npcap and WinPcap use 32-bit timeval fields on both 32-bit and 64-bit Windows.
     public int Seconds;
     public int Microseconds;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct PcapSendQueue
+{
+    public uint MaxLen;
+    public uint Len;
+    public IntPtr Buffer;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -505,6 +586,18 @@ internal static class Npcap
 
     [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern int pcap_sendpacket(IntPtr handle, byte[] buf, int size);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr pcap_sendqueue_alloc(uint memsize);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int pcap_sendqueue_queue(IntPtr queue, ref PcapPkthdr header, byte[] data);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint pcap_sendqueue_transmit(IntPtr handle, IntPtr queue, int sync);
+
+    [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void pcap_sendqueue_destroy(IntPtr queue);
 
     [DllImport("wpcap.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern int pcap_next_ex(IntPtr handle, out IntPtr header, out IntPtr data);

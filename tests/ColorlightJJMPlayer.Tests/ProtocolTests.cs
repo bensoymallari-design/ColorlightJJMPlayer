@@ -93,6 +93,26 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void FrameRepeatsRowsAndKeepsSyncLast()
+    {
+        var pixels = new byte[4 * 2 * 3];
+        var plain = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", duplicate: false);
+        Assert.Equal(3, plain.BeforeSync.Count);
+        Assert.Single(plain.Sync);
+        Assert.Equal(0x0A, plain.BeforeSync[0][12]);
+        Assert.Equal(0x55, plain.BeforeSync[1][12]);
+        Assert.Equal(0, plain.BeforeSync[1][14]);
+        Assert.Equal(1, plain.BeforeSync[2][14]);
+        Assert.Equal(0x01, plain.Sync[0][12]);
+
+        var repeated = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", duplicate: true);
+        Assert.Equal(6, repeated.BeforeSync.Count);
+        Assert.Equal(2, repeated.Sync.Count);
+        Assert.Equal(repeated.BeforeSync[2], repeated.BeforeSync[3]);
+        Assert.Equal(repeated.Sync[0], repeated.Sync[1]);
+    }
+
+    [Fact]
     public void ParseDiscoveryResponse()
     {
         var frame = new byte[1070];

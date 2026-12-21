@@ -83,7 +83,7 @@
               <ComboBoxItem>30</ComboBoxItem>
               <ComboBoxItem>40</ComboBoxItem>
             </ComboBox>
-            <CheckBox x:Name="DuplicateBox" Content="Send brightness and sync twice" IsChecked="True" />
+            <CheckBox x:Name="DuplicateBox" Content="Repeat packets (firmware 13+)" IsChecked="True" />
             <TextBlock x:Name="BrightnessLabel" Text="Brightness 180" Foreground="#9AABBD" />
             <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="255" Value="180" />
             <WrapPanel>
