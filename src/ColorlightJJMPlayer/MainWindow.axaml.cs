@@ -53,6 +53,8 @@ public partial class MainWindow : Window
             InterfaceBox.SelectedIndex = 0;
     }
 
+    private void OnRefreshPorts(object? sender, RoutedEventArgs e) => LoadInterfaces();
+
     private void OnDiscover(object? sender, RoutedEventArgs e) => Run(() =>
     {
         ApplySettings();
@@ -150,6 +152,7 @@ public partial class MainWindow : Window
             ? "Practice mode"
             : _engine.Cards.Count > 0
                 ? (_engine.Sending ? "Sending to card" : "Card found")
+                : _engine.Sending ? "Sending, no card answered"
                 : _engine.Connected ? "No card answered" : "Not connected";
         SourceText.Text = _engine.Source;
         FrameMeta.Text = $"{_engine.Width} × {_engine.Height} · {_engine.FramesSent} frames sent · {_engine.Fps} fps";

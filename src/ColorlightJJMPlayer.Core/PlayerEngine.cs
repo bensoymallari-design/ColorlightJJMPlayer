@@ -23,6 +23,7 @@ public sealed class PlayerEngine : IDisposable
     public int FramesSent { get; private set; }
     public string LastError { get; private set; } = "";
     public IReadOnlyList<ReceiverInfo> Cards { get; private set; } = [];
+    public int LastProbePackets { get; private set; }
 
     public byte[] CopyFrame()
     {
@@ -81,9 +82,7 @@ public sealed class PlayerEngine : IDisposable
 
             Source = simulate ? "Practice card ready" : cards.Count > 0 ? "Card found" : "No card answered";
             if (!simulate && cards.Count == 0)
-            {
-                LastError = "No receiving card answered. Power the card, plug the cable into the laptop Ethernet port and the card, and check that the card’s green link light is on. Then choose that Ethernet adapter, not a virtual or filter adapter.";
-            }
+                LastError = FrameTransport.NoCardMessage(LastProbePackets, FrameTransport.DescribeLink(iface));
         }
 
         return cards;
@@ -321,8 +320,9 @@ public sealed class PlayerEngine : IDisposable
         _link = null;
     }
 
-    private static List<ReceiverInfo> Probe(IFrameLink link)
+    private List<ReceiverInfo> Probe(IFrameLink link)
     {
+        LastProbePackets = 0;
         var cards = new List<ReceiverInfo>();
         for (var index = 0; index < 16; index++)
         {
@@ -334,17 +334,18 @@ public sealed class PlayerEngine : IDisposable
         return cards;
     }
 
-    private static ReceiverInfo? Ask(IFrameLink link, int index, int attempts)
+    private ReceiverInfo? Ask(IFrameLink link, int index, int attempts)
     {
         for (var attempt = 0; attempt < attempts; attempt++)
         {
             link.Send(Protocol.DiscoverFrame(index));
-            var deadline = DateTime.UtcNow.AddMilliseconds(250);
+            var deadline = DateTime.UtcNow.AddMilliseconds(400);
             while (DateTime.UtcNow < deadline)
             {
                 var packet = link.Receive(deadline - DateTime.UtcNow);
                 if (packet is null)
                     continue;
+                LastProbePackets++;
                 var parsed = Protocol.ParseResponse(packet, index);
                 if (parsed is not null)
                     return parsed;

@@ -6,7 +6,7 @@ The published Windows app is self-contained. The laptop does not need Python or 
 
 ## Is this possible?
 
-Yes, for receiving cards that accept the direct PC Ethernet protocol. Colorlight 5A-75B cards are the best documented match, and 5A-75E cards use the same kind of gigabit Ethernet link. A receiving card and a sending card are different devices:
+Yes, for receiving cards that accept the direct PC Ethernet protocol. Colorlight 5A-75B and 5A-75E cards use that same gigabit Ethernet format. A card that already shows a picture through a controller still needs this laptop link before this app can replace the controller. A receiving card and a sending card are different devices:
 
 - A **sending card** takes HDMI, DVI, or USB from a computer and drives a wall of receiving cards.
 - A **receiving card** sits behind the LED modules and lights the panels.
@@ -15,12 +15,12 @@ LEDSetting and LEDUpgrade still configure and update the card. Player Master tal
 
 Cards are not all the same. If Discover finds nothing, the card may need its original sender or player, or a different protocol.
 
-The module wiring still has to be stored on the card once with LEDSetting. Scan type, driver chip, and panel size are saved there. After that, this app can play content by itself.
+The module wiring still has to be stored on the card once. On a Colorlight card that file is the receiving-card parameter file, usually `.rcvbp`, saved with LEDSetting. An `.rcg` file is a different brand’s format and does not configure a 5A-75E. Firmware from LEDUpgrade is needed only when the firmware already on the card cannot drive the modules. After the card is configured, this app can play content by itself.
 
 ## What you need
 
-- A Windows laptop with a **gigabit** Ethernet port. A 100 Mb/s port will not link reliably.
-- A Cat5e or Cat6 cable from that port to the receiving card. Do not use Wi-Fi.
+- A **gigabit** Ethernet port, either built into the laptop or on a USB gigabit adapter. A 100 Mb/s adapter is not enough for the 5A-75E.
+- A Cat5e or Cat6 cable from that same adapter to either Ethernet socket on the receiving card. Do not use Wi-Fi.
 - The receiving card powered, with its HUB75 cables on the LED modules.
 - [Npcap](https://npcap.com), with WinPcap compatibility enabled. Windows does not let an ordinary program send these Ethernet frames without that driver.
 - Start the app as Administrator.
@@ -37,8 +37,8 @@ To build it yourself on a computer with the .NET 10 SDK:
 dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 ```
 
-1. Choose the real Ethernet port that is cabled to the card. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
-2. Press **Discover card**. The receiving card’s Ethernet light should be green. If it is off, the card has no link and the panel cannot show a picture.
+1. Choose the adapter that is cabled to the card. If the cable is in a USB adapter, choose that USB adapter. The entry should say **up** and **1000 Mb/s**. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
+2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power.
 3. Set the panel width and height if the card reports the wrong size.
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
 5. Open an image or a video.
