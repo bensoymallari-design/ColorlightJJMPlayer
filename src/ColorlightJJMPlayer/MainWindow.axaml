@@ -30,9 +30,10 @@
         <StackPanel Spacing="10">
           <TextBlock Text="1. Connect" FontSize="16" FontWeight="SemiBold" />
           <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="13"
-                     Text="Plug a Cat5e or Cat6 cable from this laptop’s gigabit Ethernet port straight into the receiving card. Wi-Fi cannot carry these frames." />
+                     Text="Use a gigabit port or a USB gigabit adapter. Plug the cable straight into the 5A-75E, then choose that same adapter. The list shows the link speed." />
           <TextBlock Text="Ethernet port" Foreground="#9AABBD" />
           <ComboBox x:Name="InterfaceBox" HorizontalAlignment="Stretch" />
+          <Button Content="Refresh ports" HorizontalAlignment="Stretch" Click="OnRefreshPorts" />
           <Button x:Name="DiscoverButton" Content="Discover card" HorizontalAlignment="Stretch" Background="#F0B429" Foreground="#1A1404" FontWeight="SemiBold" Click="OnDiscover" />
           <Button Content="Practice without a card" HorizontalAlignment="Stretch" Click="OnPractice" />
           <TextBlock x:Name="CardList" TextWrapping="Wrap" Foreground="#9AABBD" />

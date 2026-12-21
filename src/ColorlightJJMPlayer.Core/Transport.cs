@@ -11,6 +11,20 @@ public sealed class TransportException : Exception
 
 public sealed record InterfaceInfo(string Name, string Label, bool Up, bool Wired);
 
+public sealed record LinkStatus(bool Found, bool Up, long SpeedBits, string Name)
+{
+    public string Summary
+    {
+        get
+        {
+            if (!Found)
+                return "The selected adapter was not found.";
+            var speed = FrameTransport.KnownSpeed(SpeedBits) ? $"{SpeedBits / 1_000_000} Mb/s" : "unknown speed";
+            return $"{Name} is {(Up ? "up" : "down")} at {speed}.";
+        }
+    }
+}
+
 public interface IFrameLink : IDisposable
 {
     void Send(byte[] frame);
@@ -58,7 +72,8 @@ public static class FrameTransport
                 or NetworkInterfaceType.FastEthernetFx;
             var up = nic.OperationalStatus == OperationalStatus.Up;
             var kind = wired ? "Ethernet" : nic.NetworkInterfaceType.ToString();
-            found.Add(new InterfaceInfo(name, $"{nic.Name} · {kind} · {(up ? "up" : "down")}", up, wired));
+            var speed = KnownSpeed(nic.Speed) ? $" · {nic.Speed / 1_000_000} Mb/s" : "";
+            found.Add(new InterfaceInfo(name, $"{nic.Name} · {kind} · {(up ? "up" : "down")}{speed}", up, wired));
         }
 
         return Sort(found);
@@ -120,10 +135,13 @@ public static class FrameTransport
                         or NetworkInterfaceType.FastEthernetFx
                         or NetworkInterfaceType.Unknown;
                     var friendly = nic?.Name ?? description;
-                    var speed = nic is { Speed: > 0 } ? $" · {nic.Speed / 1_000_000} Mb/s" : "";
+                    var speed = nic is not null && KnownSpeed(nic.Speed) ? $" · {nic.Speed / 1_000_000} Mb/s" : "";
+                    var detail = string.IsNullOrWhiteSpace(description) || description.Equals(friendly, StringComparison.OrdinalIgnoreCase)
+                        ? friendly
+                        : $"{friendly} · {description}";
                     found.Add(new InterfaceInfo(
                         device,
-                        $"{friendly} · {(wired ? "Ethernet" : nic?.NetworkInterfaceType.ToString() ?? "Adapter")} · {(up ? "up" : "down")}{speed}",
+                        $"{detail} · {(wired ? "Ethernet" : nic?.NetworkInterfaceType.ToString() ?? "Adapter")} · {(up ? "up" : "down")}{speed}",
                         up,
                         wired));
                 }
@@ -156,6 +174,34 @@ public static class FrameTransport
             .ThenByDescending(item => item.Up)
             .ThenBy(item => item.Label)
             .ToList();
+
+    public static bool KnownSpeed(long speedBits) => speedBits is > 0 and < 100_000_000_000;
+
+    public static LinkStatus DescribeLink(string iface)
+    {
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            var matches = OperatingSystem.IsWindows()
+                ? MatchAdapter([nic], iface) is not null
+                : nic.Name.Equals(iface, StringComparison.Ordinal);
+            if (!matches)
+                continue;
+            return new LinkStatus(true, nic.OperationalStatus == OperationalStatus.Up, nic.Speed, nic.Name);
+        }
+
+        return new LinkStatus(false, false, 0, iface);
+    }
+
+    public static string NoCardMessage(int packets, LinkStatus link)
+    {
+        if (link.Found && !link.Up)
+            return $"{link.Summary} Plug the cable into this adapter and the 5A-75E, then discover again.";
+        if (KnownSpeed(link.SpeedBits) && link.SpeedBits < 1_000_000_000)
+            return $"{link.Summary} The 5A-75E needs a 1.0 Gbps link. Use a gigabit port or a USB gigabit adapter.";
+        if (packets == 0)
+            return $"{link.Summary} No reply came back from the receiving card. Choose the USB or laptop adapter the cable is plugged into. The card’s green light should flash about once a second.";
+        return $"{link.Summary} The adapter received {packets} packet(s), but none were a Colorlight card reply. Choose the adapter connected to the card and try Discover again.";
+    }
 
     public static IFrameLink Open(string iface)
     {
@@ -339,6 +385,8 @@ internal sealed class WindowsLink : IFrameLink
             if (result == 1 && header != IntPtr.Zero && data != IntPtr.Zero)
             {
                 var capture = Marshal.PtrToStructure<PcapPkthdr>(header);
+                if (capture.CapLen < 14 || capture.CapLen > 2048)
+                    continue;
                 var frame = new byte[capture.CapLen];
                 Marshal.Copy(data, frame, 0, frame.Length);
                 return frame;
@@ -380,8 +428,9 @@ internal struct PollFd
 [StructLayout(LayoutKind.Sequential)]
 internal struct TimeVal
 {
-    public long Seconds;
-    public long Microseconds;
+    // Npcap and WinPcap use 32-bit timeval fields on both 32-bit and 64-bit Windows.
+    public int Seconds;
+    public int Microseconds;
 }
 
 [StructLayout(LayoutKind.Sequential)]

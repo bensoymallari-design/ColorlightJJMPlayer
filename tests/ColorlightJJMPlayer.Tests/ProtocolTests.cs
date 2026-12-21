@@ -24,6 +24,30 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void UnknownAdapterSpeedIsIgnored()
+    {
+        Assert.False(FrameTransport.KnownSpeed(-1));
+        Assert.False(FrameTransport.KnownSpeed(4_294_967_295_000_000));
+        Assert.True(FrameTransport.KnownSpeed(1_000_000_000));
+    }
+
+    [Fact]
+    public void NoCardMessageNamesASlowLink()
+    {
+        var message = FrameTransport.NoCardMessage(0, new LinkStatus(true, true, 100_000_000, "Ethernet 2"));
+        Assert.Contains("100 Mb/s", message);
+        Assert.Contains("1.0 Gbps", message);
+    }
+
+    [Fact]
+    public void NoCardMessageNamesADownAdapter()
+    {
+        var message = FrameTransport.NoCardMessage(0, new LinkStatus(true, false, 0, "Ethernet 2"));
+        Assert.Contains("down", message);
+        Assert.Contains("5A-75E", message);
+    }
+
+    [Fact]
     public void BrightnessFrameLayout()
     {
         var frame = Protocol.BrightnessFrame(40);
