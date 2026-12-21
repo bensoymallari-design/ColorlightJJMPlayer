@@ -80,6 +80,10 @@ public sealed class PlayerEngine : IDisposable
             }
 
             Source = simulate ? "Practice card ready" : cards.Count > 0 ? "Card found" : "No card answered";
+            if (!simulate && cards.Count == 0)
+            {
+                LastError = "No receiving card answered. Power the card, plug the cable into the laptop Ethernet port and the card, and check that the card’s green link light is on. Then choose that Ethernet adapter, not a virtual or filter adapter.";
+            }
         }
 
         return cards;

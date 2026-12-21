@@ -146,7 +146,11 @@ public partial class MainWindow : Window
 
     private void RefreshView()
     {
-        StatusText.Text = _engine.Simulating ? "Practice mode" : _engine.Connected ? (_engine.Sending ? "Sending to card" : "Card link open") : "Not connected";
+        StatusText.Text = _engine.Simulating
+            ? "Practice mode"
+            : _engine.Cards.Count > 0
+                ? (_engine.Sending ? "Sending to card" : "Card found")
+                : _engine.Connected ? "No card answered" : "Not connected";
         SourceText.Text = _engine.Source;
         FrameMeta.Text = $"{_engine.Width} × {_engine.Height} · {_engine.FramesSent} frames sent · {_engine.Fps} fps";
         CardList.Text = _engine.Cards.Count == 0

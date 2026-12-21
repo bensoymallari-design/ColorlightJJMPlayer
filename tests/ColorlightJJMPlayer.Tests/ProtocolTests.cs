@@ -5,6 +5,24 @@ namespace ColorlightJJMPlayer.Tests;
 
 public class ProtocolTests
 {
+    [Theory]
+    [InlineData("Ethernet 10-QoS Packet Scheduler-0000")]
+    [InlineData("Ethernet 10-WFP Native MAC Layer LightWeight Filter-0000")]
+    [InlineData("Local Area Connection* 9")]
+    [InlineData("Bluetooth Network Connection")]
+    public void HidesWindowsFilterAdapters(string name)
+    {
+        Assert.True(FrameTransport.IsIgnoredAdapter(name));
+    }
+
+    [Theory]
+    [InlineData("Ethernet 10")]
+    [InlineData("Ethernet")]
+    public void KeepsRealEthernetAdapters(string name)
+    {
+        Assert.False(FrameTransport.IsIgnoredAdapter(name));
+    }
+
     [Fact]
     public void BrightnessFrameLayout()
     {
