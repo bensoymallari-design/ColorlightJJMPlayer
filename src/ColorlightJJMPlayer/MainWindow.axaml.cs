@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private bool _syncingLayout;
     private bool _syncingCards;
     private bool _syncingSize;
+    private bool _syncingConnection;
     private string _cardMapSignature = "";
 
     public MainWindow()
@@ -61,6 +62,8 @@ public partial class MainWindow : Window
         MediaYBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
         MediaWidthBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
         MediaHeightBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
+        CardsAcrossBox.ValueChanged += (_, _) => ApplyConnection();
+        ConnectionBox.SelectionChanged += (_, _) => ApplyConnection();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => RefreshView();
         _timer.Start();
@@ -90,6 +93,7 @@ public partial class MainWindow : Window
         var iface = InterfaceBox.SelectedItem as InterfaceInfo;
         _engine.Discover(iface?.Name ?? "", simulate: false);
         ShowDiscoveredSize();
+        ResetConnectionControls();
         RebuildCardMap();
     });
 
@@ -97,6 +101,21 @@ public partial class MainWindow : Window
     {
         ApplySettings();
         _engine.Discover("", simulate: true);
+        ShowDiscoveredSize();
+        ResetConnectionControls();
+        RebuildCardMap();
+    });
+
+    private void OnPracticeWall(object? sender, RoutedEventArgs e) => Run(() =>
+    {
+        ApplySettings();
+        _engine.Discover("", simulate: true, practiceCards: 4);
+        _syncingConnection = true;
+        CardsAcrossBox.Maximum = 4;
+        CardsAcrossBox.Value = 2;
+        ConnectionBox.SelectedIndex = 4;
+        _syncingConnection = false;
+        _engine.ArrangeCards("snake", 2);
         ShowDiscoveredSize();
         RebuildCardMap();
     });
@@ -131,18 +150,6 @@ public partial class MainWindow : Window
             _engine.ShowVideo(path, LoopBox.IsChecked == true, SelectedFit());
         });
     }
-
-    private void OnArrangeRow(object? sender, RoutedEventArgs e) => Run(() =>
-    {
-        _engine.ArrangeCards("row");
-        RebuildCardMap();
-    });
-
-    private void OnArrangeColumn(object? sender, RoutedEventArgs e) => Run(() =>
-    {
-        _engine.ArrangeCards("column");
-        RebuildCardMap();
-    });
 
     private void OnApplyMapping(object? sender, RoutedEventArgs e) => Run(() =>
     {
@@ -223,6 +230,7 @@ public partial class MainWindow : Window
             ? (_engine.Connected ? "No receiving card answered on this port." : "")
             : string.Join(Environment.NewLine, _engine.Cards.Select(card => card.Label));
         PreviewSurface.Cards = _engine.MappingApplied ? _engine.Placements : [];
+        CardMapSurface.Cards = _engine.Placements;
         if (!CardMapFocused())
             SyncCardMapText();
         if (!string.IsNullOrWhiteSpace(_engine.LastError))
@@ -276,6 +284,7 @@ public partial class MainWindow : Window
             CardMapPanel.Children.Add(block);
         }
         _syncingCards = false;
+        CardMapSurface.Cards = placements;
         SyncCardMapText();
     }
 
@@ -287,7 +296,31 @@ public partial class MainWindow : Window
         {
             _engine.SetCardPosition(index, (int)(xBox.Value ?? 0), (int)(yBox.Value ?? 0));
             _cardMapSignature = "";
+            CardMapSurface.Cards = _engine.Placements;
             SyncCardMapText();
+        });
+    }
+
+    private void ResetConnectionControls()
+    {
+        var count = Math.Max(1, _engine.Placements.Count);
+        _syncingConnection = true;
+        CardsAcrossBox.Maximum = count;
+        CardsAcrossBox.Value = count;
+        ConnectionBox.SelectedIndex = 0;
+        _syncingConnection = false;
+    }
+
+    private void ApplyConnection()
+    {
+        if (_syncingConnection || _engine.Placements.Count == 0)
+            return;
+        Run(() =>
+        {
+            var pattern = (ConnectionBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "left-right";
+            var across = (int)(CardsAcrossBox.Value ?? 1);
+            _engine.ArrangeCards(pattern, across);
+            RebuildCardMap();
         });
     }
 
@@ -297,6 +330,7 @@ public partial class MainWindow : Window
         if (placements.Count == 0)
         {
             WallSizeText.Text = "";
+            CardMapSurface.Cards = [];
             return;
         }
 

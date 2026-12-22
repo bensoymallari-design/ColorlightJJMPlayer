@@ -28,7 +28,7 @@
 
     <Grid>
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="280" MinWidth="220" />
+        <ColumnDefinition Width="310" MinWidth="250" />
         <ColumnDefinition Width="8" />
         <ColumnDefinition Width="*" MinWidth="280" />
         <ColumnDefinition Width="8" />
@@ -45,13 +45,24 @@
             <Button Content="Refresh ports" HorizontalAlignment="Stretch" Click="OnRefreshPorts" />
             <Button x:Name="DiscoverButton" Content="Discover card" HorizontalAlignment="Stretch" Background="#F0B429" Foreground="#1A1404" FontWeight="SemiBold" Click="OnDiscover" />
             <Button Content="Practice without a card" HorizontalAlignment="Stretch" Click="OnPractice" />
+            <Button Content="Practice wall of 4 cards" HorizontalAlignment="Stretch" Click="OnPracticeWall" />
             <TextBlock x:Name="CardList" TextWrapping="Wrap" Foreground="#9AABBD" />
             <TextBlock Text="Card positions" FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0" />
             <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="13"
-                       Text="X and Y are the top-left pixel of each card on the wall. Apply sends those positions to the cards. The video then fits the whole wall." />
+                       Text="Each box is a receiving card. The yellow line is the cable order, and the dot is card 0. Pick how the cable runs, then apply. X and Y still move one card." />
+            <TextBlock Text="Cards across" Foreground="#9AABBD" />
+            <NumericUpDown x:Name="CardsAcrossBox" Minimum="1" Maximum="16" Value="1" />
+            <TextBlock Text="Connection" Foreground="#9AABBD" />
+            <ComboBox x:Name="ConnectionBox" HorizontalAlignment="Stretch" SelectedIndex="0">
+              <ComboBoxItem Tag="left-right">Left to right</ComboBoxItem>
+              <ComboBoxItem Tag="right-left">Right to left</ComboBoxItem>
+              <ComboBoxItem Tag="top-bottom">Top to bottom</ComboBoxItem>
+              <ComboBoxItem Tag="bottom-top">Bottom to top</ComboBoxItem>
+              <ComboBoxItem Tag="snake">Horizontal snake</ComboBoxItem>
+              <ComboBoxItem Tag="snake-vertical">Vertical snake</ComboBoxItem>
+            </ComboBox>
+            <local:CardMapView x:Name="CardMapSurface" Height="180" />
             <StackPanel x:Name="CardMapPanel" Spacing="8" />
-            <Button Content="Left to right" HorizontalAlignment="Stretch" Click="OnArrangeRow" />
-            <Button Content="Top to bottom" HorizontalAlignment="Stretch" Click="OnArrangeColumn" />
             <Button Content="Apply card positions" HorizontalAlignment="Stretch" Click="OnApplyMapping" />
             <TextBlock x:Name="WallSizeText" TextWrapping="Wrap" Foreground="#9AABBD" />
           </StackPanel>
