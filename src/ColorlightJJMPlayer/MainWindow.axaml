@@ -119,6 +119,7 @@
               <ComboBoxItem>20</ComboBoxItem>
               <ComboBoxItem>30</ComboBoxItem>
               <ComboBoxItem>40</ComboBoxItem>
+              <ComboBoxItem>60</ComboBoxItem>
             </ComboBox>
             <CheckBox x:Name="DuplicateBox" Content="Repeat packets (firmware 13+)" IsChecked="False" />
             <TextBlock x:Name="BrightnessLabel" Text="Brightness 180" Foreground="#9AABBD" />

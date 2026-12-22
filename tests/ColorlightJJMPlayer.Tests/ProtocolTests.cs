@@ -371,6 +371,58 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void RefreshCanBeSetToSixty()
+    {
+        using var engine = new PlayerEngine();
+        engine.Configure(fps: 60);
+        Assert.Equal(60, engine.Fps);
+        engine.Configure(fps: 90);
+        Assert.Equal(60, engine.Fps);
+    }
+
+    [Fact]
+    public void ChangingRefreshRestartsAnOpenVideo()
+    {
+        if (!PanelMedia.FfmpegAvailable())
+            return;
+
+        var path = Path.Combine(Path.GetTempPath(), $"panel-video-60-{Guid.NewGuid():N}.mp4");
+        using (var ffmpeg = Process.Start(new ProcessStartInfo
+        {
+            FileName = "ffmpeg",
+            Arguments = $"-y -f lavfi -i color=c=red:s=64x32:rate=60 -t 2 -pix_fmt yuv420p \"{path}\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        }))
+        {
+            ffmpeg!.WaitForExit(10000);
+            Assert.Equal(0, ffmpeg.ExitCode);
+        }
+
+        try
+        {
+            using var engine = new PlayerEngine();
+            engine.Discover("", simulate: true);
+            engine.Configure(fps: 20);
+            engine.ShowVideo(path, loop: true, mode: "stretch");
+            var readyBy = DateTime.UtcNow.AddSeconds(2);
+            while (engine.Source != "Video" && DateTime.UtcNow < readyBy)
+                Thread.Sleep(20);
+            engine.Configure(fps: 60);
+            Thread.Sleep(400);
+            Assert.Equal(60, engine.Fps);
+            Assert.Equal("Video", engine.Source);
+            Assert.Contains(engine.CopyFrame(), value => value != 0);
+            engine.StopOutput();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void VideoKeepsItsNormalDuration()
     {
         if (!PanelMedia.FfmpegAvailable())

@@ -136,6 +136,7 @@ public sealed class PlayerEngine : IDisposable
     public void Configure(int? width = null, int? height = null, int? brightness = null, string? colorOrder = null, int? fps = null, bool? duplicate = null)
     {
         var resized = false;
+        var restartVideo = false;
         lock (_gate)
         {
             if (width is not null || height is not null)
@@ -150,9 +151,15 @@ public sealed class PlayerEngine : IDisposable
                 ColorOrder = order;
             }
             if (fps is not null)
-                Fps = Math.Clamp(fps.Value, 1, 60);
+            {
+                var nextFps = Math.Clamp(fps.Value, 1, 60);
+                restartVideo = nextFps != Fps && _mediaKind == "video" && _mediaPath is not null;
+                Fps = nextFps;
+            }
             if (duplicate is not null)
                 Duplicate = duplicate.Value;
+            if (restartVideo)
+                RestartVideoLocked();
         }
 
         if (resized)
@@ -625,6 +632,20 @@ public sealed class PlayerEngine : IDisposable
         "stretch" => "stretch",
         _ => "contain"
     };
+
+    private void RestartVideoLocked()
+    {
+        if (_mediaPath is null)
+            return;
+
+        CloseVideoLocked();
+        _video = new VideoDecoder(_mediaPath, Fps, _videoLoop);
+        _videoWidth = _video.Width;
+        _videoHeight = _video.Height;
+        _sourceWidth = _videoWidth;
+        _sourceHeight = _videoHeight;
+        StartVideoReaderLocked();
+    }
 
     private void CloseVideoLocked()
     {
