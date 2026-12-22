@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ColorlightJJMPlayer.Core;
 using Xunit;
 
@@ -186,6 +187,70 @@ public class ProtocolTests
             Assert.Equal(30, frame[inside]);
             Assert.Equal(160, frame[inside + 1]);
             Assert.Equal(220, frame[inside + 2]);
+            engine.StopOutput();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ResizeKeepsTheImageOnThePanel()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"panel-resize-{Guid.NewGuid():N}.bmp");
+        WriteSolidBmp(path, 16, 16, 30, 160, 220);
+        try
+        {
+            using var engine = new PlayerEngine();
+            engine.Discover("", simulate: true);
+            engine.ShowImage(path, "stretch");
+            engine.Configure(width: 64, height: 32);
+            var frame = engine.CopyFrame();
+            Assert.Equal(64 * 32 * 3, frame.Length);
+            Assert.Equal(30, frame[0]);
+            Assert.Equal(160, frame[1]);
+            Assert.Equal(220, frame[2]);
+            engine.StopOutput();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void LoopingVideoKeepsSendingLitFrames()
+    {
+        if (!PanelMedia.FfmpegAvailable())
+            return;
+
+        var path = Path.Combine(Path.GetTempPath(), $"panel-video-{Guid.NewGuid():N}.mp4");
+        using (var ffmpeg = Process.Start(new ProcessStartInfo
+        {
+            FileName = "ffmpeg",
+            Arguments = $"-y -f lavfi -i color=c=0x1E78D2:s=64x32:rate=10 -t 1 -pix_fmt yuv420p \"{path}\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        }))
+        {
+            ffmpeg!.WaitForExit(10000);
+            Assert.Equal(0, ffmpeg.ExitCode);
+        }
+
+        try
+        {
+            using var engine = new PlayerEngine();
+            engine.Discover("", simulate: true);
+            engine.Configure(fps: 20, duplicate: false);
+            engine.ShowPattern("red");
+            engine.ShowVideo(path, loop: true, mode: "stretch");
+            Thread.Sleep(700);
+            Assert.Equal("Video", engine.Source);
+            Assert.True(engine.FramesSent > 5);
+            var frame = engine.CopyFrame();
+            Assert.Contains(frame, value => value != 0);
             engine.StopOutput();
         }
         finally

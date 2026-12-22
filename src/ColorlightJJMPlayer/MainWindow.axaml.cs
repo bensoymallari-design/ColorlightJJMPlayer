@@ -58,7 +58,7 @@ public partial class MainWindow : Window
         MediaYBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
         MediaWidthBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
         MediaHeightBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => RefreshView();
         _timer.Start();
         Closed += (_, _) =>

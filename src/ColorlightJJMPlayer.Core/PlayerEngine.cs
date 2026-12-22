@@ -9,6 +9,8 @@ public sealed class PlayerEngine : IDisposable
     private CancellationTokenSource? _stop;
     private Task? _loop;
     private VideoDecoder? _video;
+    private CancellationTokenSource? _videoStop;
+    private Task? _videoReader;
     private byte[] _frame = new byte[128 * 64 * 3];
     private DateTime _rateWindowStart = DateTime.UtcNow;
     private int _rateWindowFrames;
@@ -217,8 +219,12 @@ public sealed class PlayerEngine : IDisposable
             _sourceHeight = _videoHeight;
             _videoFrame = null;
             _layout = PanelLayout.Preset(FitMode, _sourceWidth, _sourceHeight, Width, Height);
-            _frame = new byte[Width * Height * 3];
+            // Keep the picture already on the panel until the first video frame is ready.
+            // A black frame here is sent as soon as the output loop comes around, and the panel flashes.
+            if (_frame.Length != Width * Height * 3)
+                _frame = new byte[Width * Height * 3];
             Source = "Video";
+            StartVideoReaderLocked();
         }
         EnsureOutput();
     }
@@ -287,9 +293,10 @@ public sealed class PlayerEngine : IDisposable
 
     private void Run(CancellationToken token)
     {
+        var clock = Stopwatch.StartNew();
+        long nextTick = 0;
         while (!token.IsCancellationRequested)
         {
-            var started = DateTime.UtcNow;
             try
             {
                 Tick();
@@ -306,39 +313,74 @@ public sealed class PlayerEngine : IDisposable
                 lock (_gate)
                     LastError = ex.Message;
                 token.WaitHandle.WaitOne(50);
+                nextTick = clock.ElapsedTicks;
                 continue;
             }
 
             int fps;
             lock (_gate) fps = Fps;
-            var delay = TimeSpan.FromSeconds(1.0 / fps) - (DateTime.UtcNow - started);
-            if (delay > TimeSpan.Zero)
-                token.WaitHandle.WaitOne(delay);
+            var interval = Math.Max(1, Stopwatch.Frequency / Math.Max(1, fps));
+            nextTick += interval;
+            var now = clock.ElapsedTicks;
+            if (now > nextTick)
+            {
+                // The send fell behind. Start the next interval from now so frames do not bunch up.
+                nextTick = now;
+                continue;
+            }
+
+            var remainingMs = (nextTick - now) * 1000.0 / Stopwatch.Frequency;
+            if (remainingMs >= 1)
+                token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(remainingMs));
+            while (!token.IsCancellationRequested && clock.ElapsedTicks < nextTick)
+                Thread.SpinWait(20);
         }
     }
 
-    private void Tick()
+    private void Tick() => SendCurrent();
+
+    private void StartVideoReaderLocked()
     {
-        VideoDecoder? video;
-        lock (_gate) video = _video;
-        if (video is not null)
+        _videoStop = new CancellationTokenSource();
+        var token = _videoStop.Token;
+        var decoder = _video ?? throw new InvalidOperationException("Video decoder is missing.");
+        _videoReader = Task.Run(() => ReadVideo(decoder, token));
+    }
+
+    private void ReadVideo(VideoDecoder decoder, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
         {
-            var next = video.Read();
+            byte[]? next;
+            try
+            {
+                next = decoder.Read();
+            }
+            catch (Exception ex)
+            {
+                lock (_gate)
+                {
+                    if (!token.IsCancellationRequested && _video == decoder)
+                        LastError = ex.Message;
+                }
+                return;
+            }
+
             lock (_gate)
             {
+                if (token.IsCancellationRequested || _video != decoder)
+                    return;
                 if (next is null)
                 {
                     CloseVideoLocked();
                     Source = "Video ended";
+                    return;
                 }
-                else
-                {
-                    _videoFrame = next;
-                    _frame = PanelMedia.Compose(next, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
-                }
+
+                _videoFrame = next;
+                _frame = PanelMedia.Compose(next, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
             }
         }
-        SendCurrent();
     }
 
     private void SendCurrent()
@@ -404,11 +446,19 @@ public sealed class PlayerEngine : IDisposable
         var oldHeight = Height;
         Width = width;
         Height = height;
-        _frame = new byte[Width * Height * 3];
         if (_mediaKind is "image" or "video")
             _layout = PanelLayout.ScaleToPanel(_layout, oldWidth, oldHeight, Width, Height);
         else
             _layout = new PanelRect(0, 0, Width, Height);
+
+        // Build the replacement before the output loop can send this size.
+        // A blank buffer here is a black flash on the panel.
+        if (_mediaKind == "image" && _imagePixels is not null)
+            _frame = PanelMedia.Compose(_imagePixels, _sourceWidth, _sourceHeight, Width, Height, _layout, FitMode);
+        else if (_mediaKind == "video" && _videoFrame is not null)
+            _frame = PanelMedia.Compose(_videoFrame, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
+        else
+            _frame = new byte[Width * Height * 3];
         return true;
     }
 
@@ -451,6 +501,9 @@ public sealed class PlayerEngine : IDisposable
 
     private void CloseVideoLocked()
     {
+        _videoStop?.Cancel();
+        _videoStop = null;
+        _videoReader = null;
         _video?.Dispose();
         _video = null;
         _videoFrame = null;
