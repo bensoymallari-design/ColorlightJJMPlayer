@@ -35,17 +35,27 @@
         <ColumnDefinition Width="320" MinWidth="260" />
       </Grid.ColumnDefinitions>
       <Border Grid.Column="0" Background="#1A212B" CornerRadius="16" Padding="16" BorderBrush="#2C3848" BorderThickness="1">
-        <StackPanel Spacing="10">
-          <TextBlock Text="1. Connect" FontSize="16" FontWeight="SemiBold" />
-          <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="13"
-                     Text="Use a gigabit port or a USB gigabit adapter. Plug the cable straight into the 5A-75E, then choose that same adapter. The list shows the link speed." />
-          <TextBlock Text="Ethernet port" Foreground="#9AABBD" />
-          <ComboBox x:Name="InterfaceBox" HorizontalAlignment="Stretch" />
-          <Button Content="Refresh ports" HorizontalAlignment="Stretch" Click="OnRefreshPorts" />
-          <Button x:Name="DiscoverButton" Content="Discover card" HorizontalAlignment="Stretch" Background="#F0B429" Foreground="#1A1404" FontWeight="SemiBold" Click="OnDiscover" />
-          <Button Content="Practice without a card" HorizontalAlignment="Stretch" Click="OnPractice" />
-          <TextBlock x:Name="CardList" TextWrapping="Wrap" Foreground="#9AABBD" />
-        </StackPanel>
+        <ScrollViewer>
+          <StackPanel Spacing="10">
+            <TextBlock Text="1. Connect" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="13"
+                       Text="Use a gigabit port or a USB gigabit adapter. Plug the cable into the first card, then chain the other cards card to card. Choose that same adapter. The list shows the link speed." />
+            <TextBlock Text="Ethernet port" Foreground="#9AABBD" />
+            <ComboBox x:Name="InterfaceBox" HorizontalAlignment="Stretch" />
+            <Button Content="Refresh ports" HorizontalAlignment="Stretch" Click="OnRefreshPorts" />
+            <Button x:Name="DiscoverButton" Content="Discover card" HorizontalAlignment="Stretch" Background="#F0B429" Foreground="#1A1404" FontWeight="SemiBold" Click="OnDiscover" />
+            <Button Content="Practice without a card" HorizontalAlignment="Stretch" Click="OnPractice" />
+            <TextBlock x:Name="CardList" TextWrapping="Wrap" Foreground="#9AABBD" />
+            <TextBlock Text="Card positions" FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0" />
+            <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="13"
+                       Text="X and Y are the top-left pixel of each card on the wall. Apply sends those positions to the cards. The video then fits the whole wall." />
+            <StackPanel x:Name="CardMapPanel" Spacing="8" />
+            <Button Content="Left to right" HorizontalAlignment="Stretch" Click="OnArrangeRow" />
+            <Button Content="Top to bottom" HorizontalAlignment="Stretch" Click="OnArrangeColumn" />
+            <Button Content="Apply card positions" HorizontalAlignment="Stretch" Click="OnApplyMapping" />
+            <TextBlock x:Name="WallSizeText" TextWrapping="Wrap" Foreground="#9AABBD" />
+          </StackPanel>
+        </ScrollViewer>
       </Border>
 
       <GridSplitter Grid.Column="1" Width="8" Background="#3D4C60" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" />
@@ -99,7 +109,7 @@
               <ComboBoxItem>30</ComboBoxItem>
               <ComboBoxItem>40</ComboBoxItem>
             </ComboBox>
-            <CheckBox x:Name="DuplicateBox" Content="Repeat packets (firmware 13+)" IsChecked="True" />
+            <CheckBox x:Name="DuplicateBox" Content="Repeat packets (firmware 13+)" IsChecked="False" />
             <TextBlock x:Name="BrightnessLabel" Text="Brightness 180" Foreground="#9AABBD" />
             <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="255" Value="180" />
             <WrapPanel>

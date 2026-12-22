@@ -20,7 +20,7 @@ The module wiring still has to be stored on the card once. On a Colorlight card 
 ## What you need
 
 - A **gigabit** Ethernet port, either built into the laptop or on a USB gigabit adapter. A 100 Mb/s adapter is not enough for the 5A-75E.
-- A Cat5e or Cat6 cable from that same adapter to either Ethernet socket on the receiving card. Do not use Wi-Fi.
+- A Cat5e or Cat6 cable from that same adapter to either Ethernet socket on the first receiving card. Chain any further cards from card to card. Do not use Wi-Fi, and do not put a normal switch between the laptop and the cards.
 - The receiving card powered, with its HUB75 cables on the LED modules.
 - [Npcap](https://npcap.com), with WinPcap compatibility enabled. Windows does not let an ordinary program send these Ethernet frames without that driver.
 - Start the app as Administrator.
@@ -39,11 +39,12 @@ dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r 
 
 1. Choose the adapter that is cabled to the card. If the cable is in a USB adapter, choose that USB adapter. The entry should say **up** and **1000 Mb/s**. Do not choose an entry whose name contains QoS, WFP, Filter, or Local Area Connection*.
 2. Press **Discover card**. On a 5A-75E, the green signal light flashes about once a second when the Ethernet link is up. A steady red light only means the card has power. The player fills in the width and height reported by the card. Send that full size. A smaller size lights only part of the panel.
-3. Change the width and height only if the card reports the wrong size. A vertical cabinet file is stored on the card. Send the width and height the card reports. This player does not rotate the picture.
-4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
-5. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. On this 5A-75E with firmware 17.72, leave **Repeat packets** off. Discover leaves that choice as you set it.
-6. Open an image or a video. Video plays at normal speed. **Refresh** is how often the panel is updated. **Fill and crop** is the default, so the picture covers the panel. **Fit inside the panel** keeps the whole picture and leaves black bars. Changing Fit, width, or height refits the image or video that is already open.
-7. Drag the preview’s side edges to give the panel preview more room. On the preview, drag the picture to move it and drag a handle to resize it. Hold Shift to keep the picture’s shape. Edges and the panel center snap into place, and guide lines show that alignment. The picture position and size boxes do the same placement in panel pixels.
+3. For a wall of several cards, set each card’s **X** and **Y**. Those are the top-left pixel of that card on the whole wall. **Left to right** and **Top to bottom** fill in a simple row or column. Press **Apply card positions**. The player tells each card where it sits and sets the width and height to the whole wall. Then open the video. Fill and crop, or fit, uses that full wall.
+4. Change the width and height only if the card reports the wrong size. A vertical cabinet file is stored on the card. Send the width and height the card reports. This player does not rotate the picture.
+5. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**. On a wall, send **Grid** after applying positions and check that the lines continue from one card to the next.
+6. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. A larger wall takes longer. On this 5A-75E with firmware 17.72, leave **Repeat packets** off. The box starts off. Turn it on only if an older card shows a partial picture without it. Discover leaves that choice as you set it.
+7. Open an image or a video. Video plays at normal speed. **Refresh** is how often the panel is updated. **Fill and crop** is the default, so the picture covers the panel. **Fit inside the panel** keeps the whole picture and leaves black bars. Changing Fit, width, or height refits the image or video that is already open.
+8. Drag the preview’s side edges to give the panel preview more room. On the preview, drag the picture to move it and drag a handle to resize it. Hold Shift to keep the picture’s shape. Edges and the panel center snap into place, and guide lines show that alignment. The picture position and size boxes do the same placement in panel pixels. After card positions are applied, the preview also outlines each card.
 
 **Practice without a card** runs the same controls against a pretend 128×64 panel.
 
