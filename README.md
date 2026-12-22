@@ -43,6 +43,7 @@ dotnet publish src/ColorlightJJMPlayer/ColorlightJJMPlayer.csproj -c Release -r 
 4. Send a red, green, or blue pattern. If the colors are swapped, change **Color order**.
 5. The line under the preview shows the measured send rate and how many milliseconds one frame took to send. A 192×512 frame should leave in a few milliseconds. On this 5A-75E with firmware 17.72, leave **Repeat packets** off. Discover leaves that choice as you set it.
 6. Open an image or a video. **Fill and crop** is the default, so the picture covers the panel. **Fit inside the panel** keeps the whole picture and leaves black bars. Changing Fit, width, or height refits the image or video that is already open.
+7. Drag the preview’s side edges to give the panel preview more room. On the preview, drag the picture to move it and drag a handle to resize it. Hold Shift to keep the picture’s shape. Edges and the panel center snap into place, and guide lines show that alignment. The picture position and size boxes do the same placement in panel pixels.
 
 **Practice without a card** runs the same controls against a pretend 128×64 panel.
 
