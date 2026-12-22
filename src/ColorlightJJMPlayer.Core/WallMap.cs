@@ -29,18 +29,65 @@ public static class WallMap
         return placed;
     }
 
-    public static IReadOnlyList<CardPlacement> ArrangeColumn(IReadOnlyList<CardPlacement> cards)
+    public static IReadOnlyList<CardPlacement> ArrangeColumn(IReadOnlyList<CardPlacement> cards) =>
+        Connect(cards, 1, "top-bottom");
+
+    public static IReadOnlyList<CardPlacement> Connect(IReadOnlyList<CardPlacement> cards, int columns, string pattern)
     {
-        var y = 0;
+        if (cards.Count == 0)
+            return [];
+
+        columns = Math.Clamp(columns, 1, cards.Count);
+        var slots = new (int Row, int Col)[cards.Count];
+        var rows = (cards.Count + columns - 1) / columns;
+
+        for (var i = 0; i < cards.Count; i++)
+            slots[i] = Slot(i, columns, rows, pattern);
+
+        var columnWidth = new int[columns];
+        var rowHeight = new int[rows];
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var (row, col) = slots[i];
+            columnWidth[col] = Math.Max(columnWidth[col], Math.Max(1, cards[i].Width));
+            rowHeight[row] = Math.Max(rowHeight[row], Math.Max(1, cards[i].Height));
+        }
+
+        var columnX = new int[columns];
+        for (var col = 1; col < columns; col++)
+            columnX[col] = columnX[col - 1] + columnWidth[col - 1];
+        var rowY = new int[rows];
+        for (var row = 1; row < rows; row++)
+            rowY[row] = rowY[row - 1] + rowHeight[row - 1];
+
         var placed = new CardPlacement[cards.Count];
         for (var i = 0; i < cards.Count; i++)
         {
-            var card = cards[i];
-            placed[i] = card with { X = 0, Y = y };
-            y += Math.Max(1, card.Height);
+            var (row, col) = slots[i];
+            placed[i] = cards[i] with { X = columnX[col], Y = rowY[row] };
         }
 
         return placed;
+    }
+
+    private static (int Row, int Col) Slot(int index, int columns, int rows, string pattern)
+    {
+        if (pattern is "top-bottom" or "bottom-top" or "snake-vertical")
+        {
+            var col = index / rows;
+            var offset = index % rows;
+            var reverse = pattern == "bottom-top" || (pattern == "snake-vertical" && col % 2 == 1);
+            var row = reverse ? rows - 1 - offset : offset;
+            if (row >= rows || col >= columns)
+                return (Math.Min(row, rows - 1), Math.Min(col, columns - 1));
+            return (row, col);
+        }
+
+        var rowIndex = index / columns;
+        var columnOffset = index % columns;
+        var reverseRow = pattern == "right-left" || (pattern == "snake" && rowIndex % 2 == 1);
+        var column = reverseRow ? columns - 1 - columnOffset : columnOffset;
+        return (rowIndex, column);
     }
 
     public static CardPlacement Move(CardPlacement card, int x, int y) =>

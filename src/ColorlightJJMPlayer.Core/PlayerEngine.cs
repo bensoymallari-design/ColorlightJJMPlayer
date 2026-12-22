@@ -70,17 +70,17 @@ public sealed class PlayerEngine : IDisposable
             return (byte[])_frame.Clone();
     }
 
-    public IReadOnlyList<ReceiverInfo> Discover(string iface, bool simulate)
+    public IReadOnlyList<ReceiverInfo> Discover(string iface, bool simulate, int practiceCards = 1)
     {
         IFrameLink link;
         List<ReceiverInfo> cards;
         if (simulate)
         {
             link = new SimulatedLink();
-            cards =
-            [
-                new ReceiverInfo(0, 0x05, 10, 16, 128, 64, 0, 0)
-            ];
+            var count = Math.Clamp(practiceCards, 1, 16);
+            cards = Enumerable.Range(0, count)
+                .Select(index => new ReceiverInfo(index, 0x05, 10, 16, 128, 64, 0, 0))
+                .ToList();
         }
         else
         {
@@ -183,11 +183,27 @@ public sealed class PlayerEngine : IDisposable
         }
     }
 
-    public void ArrangeCards(string direction)
+    public void ArrangeCards(string pattern) =>
+        ArrangeCards(pattern, pattern == "column" ? 1 : Math.Max(1, Placements.Count));
+
+    public void ArrangeCards(string pattern, int columns)
     {
         lock (_gate)
         {
-            _placements = (direction == "column" ? WallMap.ArrangeColumn(_placements) : WallMap.ArrangeRow(_placements)).ToList();
+            var route = pattern switch
+            {
+                "column" or "top-bottom" => "top-bottom",
+                "row" or "left-right" => "left-right",
+                "right-left" or "bottom-top" or "snake" or "snake-vertical" => pattern,
+                _ => "left-right"
+            };
+            var across = pattern switch
+            {
+                "column" => 1,
+                "row" => Math.Max(1, _placements.Count),
+                _ => columns
+            };
+            _placements = WallMap.Connect(_placements, across, route).ToList();
             _mappingApplied = false;
         }
     }

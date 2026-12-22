@@ -109,6 +109,49 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void SnakeConnectionWalksBackOnTheNextRow()
+    {
+        CardPlacement[] cards =
+        [
+            new(0, 128, 64, 0, 0),
+            new(1, 128, 64, 0, 0),
+            new(2, 128, 64, 0, 0),
+            new(3, 128, 64, 0, 0)
+        ];
+
+        var snake = WallMap.Connect(cards, 2, "snake");
+        Assert.Equal((0, 0), (snake[0].X, snake[0].Y));
+        Assert.Equal((128, 0), (snake[1].X, snake[1].Y));
+        Assert.Equal((128, 64), (snake[2].X, snake[2].Y));
+        Assert.Equal((0, 64), (snake[3].X, snake[3].Y));
+
+        var vertical = WallMap.Connect(cards, 2, "snake-vertical");
+        Assert.Equal((0, 0), (vertical[0].X, vertical[0].Y));
+        Assert.Equal((0, 64), (vertical[1].X, vertical[1].Y));
+        Assert.Equal((128, 64), (vertical[2].X, vertical[2].Y));
+        Assert.Equal((128, 0), (vertical[3].X, vertical[3].Y));
+
+        var reverse = WallMap.Connect(cards, 2, "right-left");
+        Assert.Equal((128, 0), (reverse[0].X, reverse[0].Y));
+        Assert.Equal((0, 0), (reverse[1].X, reverse[1].Y));
+    }
+
+    [Fact]
+    public void PracticeWallAppliesSnakePositions()
+    {
+        using var engine = new PlayerEngine();
+        engine.Discover("", simulate: true, practiceCards: 4);
+        engine.ArrangeCards("snake", 2);
+        engine.ApplyCardMapping();
+        Assert.Equal(256, engine.Width);
+        Assert.Equal(128, engine.Height);
+        Assert.Equal(128, engine.Placements[2].X);
+        Assert.Equal(64, engine.Placements[2].Y);
+        Assert.Equal(0, engine.Placements[3].X);
+        engine.StopOutput();
+    }
+
+    [Fact]
     public void ApplyingCardPositionsSizesThePracticePanel()
     {
         using var engine = new PlayerEngine();

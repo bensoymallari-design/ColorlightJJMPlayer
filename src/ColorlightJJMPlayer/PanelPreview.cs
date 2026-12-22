@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -18,7 +19,9 @@ public sealed class PanelPreview : Control
     private static readonly IPen GuidePen = new Pen(new SolidColorBrush(Color.Parse("#5CE1FF")), 1);
     private static readonly IPen CenterPen = new Pen(new SolidColorBrush(Color.Parse("#3A5168")), 1, dashStyle: DashStyle.Dash);
     private static readonly IPen CardPen = new Pen(new SolidColorBrush(Color.Parse("#7DCEA0")), 1);
+    private static readonly IPen ChainPen = new Pen(new SolidColorBrush(Color.Parse("#F0B429")), 2);
     private static readonly IBrush CardLabelBrush = new SolidColorBrush(Color.Parse("#D5F5E3"));
+    private static readonly IBrush ChainStartBrush = new SolidColorBrush(Color.Parse("#F0B429"));
 
     private WriteableBitmap? _frame;
     private PanelRect _layout = new(0, 0, 128, 64);
@@ -93,6 +96,12 @@ public sealed class PanelPreview : Control
                     CardLabelBrush);
                 context.DrawText(label, new Point(cardBox.X + 4, cardBox.Y + 3));
             }
+
+            var ordered = _cards.OrderBy(card => card.Index).ToArray();
+            for (var i = 1; i < ordered.Length; i++)
+                context.DrawLine(ChainPen, CardCenter(ordered[i - 1], dest), CardCenter(ordered[i], dest));
+            if (ordered.Length > 0)
+                context.DrawEllipse(ChainStartBrush, null, CardCenter(ordered[0], dest), 4, 4);
         }
 
         if (!Interactive)
@@ -232,6 +241,12 @@ public sealed class PanelPreview : Control
         var width = PanelWidth * scale;
         var height = PanelHeight * scale;
         return new Rect((Bounds.Width - width) / 2, (Bounds.Height - height) / 2, width, height);
+    }
+
+    private Point CardCenter(CardPlacement card, Rect dest)
+    {
+        var box = ToScreen(card.Bounds, dest);
+        return new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
     }
 
     private Rect ToScreen(PanelRect layout, Rect dest)
