@@ -17,9 +17,12 @@ public sealed class PanelPreview : Control
     private static readonly IPen SelectionPen = new Pen(new SolidColorBrush(Color.Parse("#F0B429")), 1.5);
     private static readonly IPen GuidePen = new Pen(new SolidColorBrush(Color.Parse("#5CE1FF")), 1);
     private static readonly IPen CenterPen = new Pen(new SolidColorBrush(Color.Parse("#3A5168")), 1, dashStyle: DashStyle.Dash);
+    private static readonly IPen CardPen = new Pen(new SolidColorBrush(Color.Parse("#7DCEA0")), 1);
+    private static readonly IBrush CardLabelBrush = new SolidColorBrush(Color.Parse("#D5F5E3"));
 
     private WriteableBitmap? _frame;
     private PanelRect _layout = new(0, 0, 128, 64);
+    private IReadOnlyList<CardPlacement> _cards = [];
     private IReadOnlyList<GuideLine> _guides = [];
     private ResizeHandle _handle = ResizeHandle.None;
     private PanelRect _dragStart;
@@ -30,6 +33,15 @@ public sealed class PanelPreview : Control
     public int PanelHeight { get; set; } = 64;
     public bool Interactive { get; set; }
     public bool SnapEnabled { get; set; } = true;
+    public IReadOnlyList<CardPlacement> Cards
+    {
+        get => _cards;
+        set
+        {
+            _cards = value;
+            InvalidateVisual();
+        }
+    }
     public event Action<PanelRect>? LayoutChanged;
 
     public PanelRect Layout
@@ -65,6 +77,23 @@ public sealed class PanelPreview : Control
         context.FillRectangle(PanelBrush, new Rect(Bounds.Size));
         if (_frame is not null && dest.Width > 0 && dest.Height > 0)
             context.DrawImage(_frame, new Rect(_frame.Size), dest);
+
+        if (_cards.Count > 1 && dest.Width > 0 && dest.Height > 0)
+        {
+            foreach (var card in _cards)
+            {
+                var cardBox = ToScreen(card.Bounds, dest);
+                context.DrawRectangle(null, CardPen, cardBox);
+                var label = new FormattedText(
+                    $"Card {card.Index}",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    Typeface.Default,
+                    11,
+                    CardLabelBrush);
+                context.DrawText(label, new Point(cardBox.X + 4, cardBox.Y + 3));
+            }
+        }
 
         if (!Interactive)
             return;

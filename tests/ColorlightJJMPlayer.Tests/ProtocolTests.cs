@@ -72,6 +72,74 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void LayoutFramePlacesOneCardOnTheWall()
+    {
+        var frame = Protocol.LayoutFrame(1, 192, 512, 192, 0, 384, 512);
+        Assert.Equal(112, frame.Length);
+        Assert.Equal(Protocol.DstMac, frame[..6]);
+        Assert.Equal(Protocol.SrcMac, frame[6..12]);
+        Assert.Equal(0x02, frame[12]);
+        Assert.Equal(0x00, frame[13]);
+        Assert.Equal(new byte[] { 0x00, 0x01 }, frame[14..16]);
+        Assert.Equal(new byte[] { 0x00, 192 }, frame[20..22]);
+        Assert.Equal(new byte[] { 0x02, 0x00 }, frame[22..24]);
+        Assert.Equal(new byte[] { 0x00, 192 }, frame[26..28]);
+        Assert.Equal(new byte[] { 0x00, 0x00 }, frame[28..30]);
+        Assert.Equal(new byte[] { 0x01, 0x80 }, frame[30..32]);
+        Assert.Equal(new byte[] { 0x02, 0x00 }, frame[32..34]);
+    }
+
+    [Fact]
+    public void WallSizeFollowsCardPositions()
+    {
+        var cards = WallMap.ArrangeRow(
+        [
+            new CardPlacement(0, 192, 512, 0, 0),
+            new CardPlacement(1, 192, 512, 0, 0)
+        ]);
+        Assert.Equal(192, cards[1].X);
+        Assert.Equal((384, 512), WallMap.Size(cards));
+
+        var stacked = WallMap.ArrangeColumn(cards);
+        Assert.Equal(512, stacked[1].Y);
+        Assert.Equal((192, 1024), WallMap.Size(stacked));
+
+        var moved = WallMap.Move(cards[1], 192, 64);
+        Assert.Equal((384, 576), WallMap.Size([cards[0], moved]));
+    }
+
+    [Fact]
+    public void ApplyingCardPositionsSizesThePracticePanel()
+    {
+        using var engine = new PlayerEngine();
+        engine.Discover("", simulate: true);
+        engine.SetCardPosition(0, 8, 4);
+        engine.ApplyCardMapping();
+        Assert.True(engine.MappingApplied);
+        Assert.Equal(136, engine.Width);
+        Assert.Equal(68, engine.Height);
+        engine.ArrangeCards("row");
+        Assert.False(engine.MappingApplied);
+        Assert.Equal(0, engine.Placements[0].X);
+        engine.StopOutput();
+    }
+
+    [Fact]
+    public void ResizeKeepsTheCurrentPattern()
+    {
+        using var engine = new PlayerEngine();
+        engine.Discover("", simulate: true);
+        engine.ShowPattern("red");
+        engine.Configure(width: 136, height: 68);
+        var frame = engine.CopyFrame();
+        Assert.Equal(136 * 68 * 3, frame.Length);
+        Assert.Equal(255, frame[0]);
+        Assert.Equal(0, frame[1]);
+        Assert.Equal(0, frame[2]);
+        engine.StopOutput();
+    }
+
+    [Fact]
     public void DiscoverSetsCardIndex()
     {
         var frame = Protocol.DiscoverFrame(3);

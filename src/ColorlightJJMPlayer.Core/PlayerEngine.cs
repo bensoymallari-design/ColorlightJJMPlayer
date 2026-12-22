@@ -5,6 +5,7 @@ namespace ColorlightJJMPlayer.Core;
 public sealed class PlayerEngine : IDisposable
 {
     private readonly object _gate = new();
+    private readonly object _sendGate = new();
     private IFrameLink? _link;
     private CancellationTokenSource? _stop;
     private Task? _loop;
@@ -16,6 +17,7 @@ public sealed class PlayerEngine : IDisposable
     private int _rateWindowFrames;
     private string? _mediaPath;
     private string _mediaKind = "";
+    private string? _patternName;
     private bool _videoLoop = true;
     private byte[]? _imagePixels;
     private int _sourceWidth;
@@ -24,6 +26,8 @@ public sealed class PlayerEngine : IDisposable
     private int _videoWidth;
     private int _videoHeight;
     private PanelRect _layout = new(0, 0, 128, 64);
+    private List<CardPlacement> _placements = [];
+    private bool _mappingApplied;
 
     public bool Connected { get; private set; }
     public bool Simulating { get; private set; }
@@ -33,7 +37,7 @@ public sealed class PlayerEngine : IDisposable
     public int Brightness { get; private set; } = 180;
     public string ColorOrder { get; private set; } = "RGB";
     public int Fps { get; private set; } = 20;
-    public bool Duplicate { get; private set; } = true;
+    public bool Duplicate { get; private set; }
     public string FitMode { get; private set; } = "cover";
     public PanelRect MediaLayout
     {
@@ -50,6 +54,14 @@ public sealed class PlayerEngine : IDisposable
     public int LastSendMs { get; private set; }
     public string LastError { get; private set; } = "";
     public IReadOnlyList<ReceiverInfo> Cards { get; private set; } = [];
+    public IReadOnlyList<CardPlacement> Placements
+    {
+        get { lock (_gate) return _placements.ToArray(); }
+    }
+    public bool MappingApplied
+    {
+        get { lock (_gate) return _mappingApplied; }
+    }
     public int LastProbePackets { get; private set; }
 
     public byte[] CopyFrame()
@@ -95,6 +107,8 @@ public sealed class PlayerEngine : IDisposable
             Simulating = simulate;
             Iface = simulate ? "simulation" : iface;
             Cards = cards;
+            _placements = WallMap.ArrangeRow(WallMap.FromCards(cards)).ToList();
+            _mappingApplied = false;
             LastError = "";
             FramesSent = 0;
             MeasuredFps = 0;
@@ -157,6 +171,63 @@ public sealed class PlayerEngine : IDisposable
         ComposeMedia();
     }
 
+    public void SetCardPosition(int index, int x, int y)
+    {
+        lock (_gate)
+        {
+            var slot = _placements.FindIndex(card => card.Index == index);
+            if (slot < 0)
+                throw new ArgumentException($"Card {index} is not in the discovered chain.");
+            _placements[slot] = WallMap.Move(_placements[slot], x, y);
+            _mappingApplied = false;
+        }
+    }
+
+    public void ArrangeCards(string direction)
+    {
+        lock (_gate)
+        {
+            _placements = (direction == "column" ? WallMap.ArrangeColumn(_placements) : WallMap.ArrangeRow(_placements)).ToList();
+            _mappingApplied = false;
+        }
+    }
+
+    public void ApplyCardMapping()
+    {
+        List<CardPlacement> placements;
+        IFrameLink link;
+        bool simulating;
+        lock (_gate)
+        {
+            if (!Connected || _link is null)
+                throw new TransportException("Discover the receiving cards before setting their positions.");
+            if (_placements.Count == 0)
+                throw new TransportException("No receiving card answered, so there is nothing to place.");
+            WallMap.EnsureFits(_placements);
+            placements = [.. _placements];
+            link = _link;
+            simulating = Simulating;
+        }
+
+        var (wallWidth, wallHeight) = WallMap.Size(placements);
+        if (!simulating)
+        {
+            lock (_sendGate)
+            {
+                foreach (var card in placements)
+                    link.Send(Protocol.LayoutFrame(card.Index, card.Width, card.Height, card.X, card.Y, wallWidth, wallHeight));
+            }
+        }
+
+        lock (_gate)
+        {
+            _mappingApplied = true;
+            ResizeLocked(wallWidth, wallHeight);
+            LastError = "";
+        }
+        RefitMedia();
+    }
+
     public void SetMediaLayout(PanelRect layout)
     {
         lock (_gate)
@@ -176,6 +247,7 @@ public sealed class PlayerEngine : IDisposable
             ClearMediaLocked();
             _mediaPath = null;
             _mediaKind = "";
+            _patternName = name;
             _layout = new PanelRect(0, 0, Width, Height);
             _frame = Patterns.Render(name, Width, Height);
             Source = $"Pattern · {name}";
@@ -191,6 +263,7 @@ public sealed class PlayerEngine : IDisposable
             CloseVideoLocked();
             _mediaPath = path;
             _mediaKind = "image";
+            _patternName = null;
             FitMode = NormalizeFit(mode);
             _imagePixels = image.Data;
             _sourceWidth = image.Width;
@@ -209,6 +282,7 @@ public sealed class PlayerEngine : IDisposable
             CloseVideoLocked();
             _mediaPath = path;
             _mediaKind = "video";
+            _patternName = null;
             _videoLoop = loop;
             FitMode = NormalizeFit(mode);
             _imagePixels = null;
@@ -264,6 +338,8 @@ public sealed class PlayerEngine : IDisposable
             Simulating = false;
             Iface = "";
             Cards = [];
+            _placements = [];
+            _mappingApplied = false;
             Source = "Idle";
             FramesSent = 0;
         }
@@ -287,6 +363,8 @@ public sealed class PlayerEngine : IDisposable
             var token = _stop.Token;
             Sending = true;
             LastError = "";
+            if (_mappingApplied)
+                SendMappingLocked();
             _loop = Task.Run(() => Run(token), token);
         }
     }
@@ -431,12 +509,17 @@ public sealed class PlayerEngine : IDisposable
 
         var packets = Protocol.BuildFrame(frame, width, height, brightness, order, duplicate);
         var started = Stopwatch.GetTimestamp();
-        link.SendBurst(packets.BeforeSync);
+        lock (_sendGate)
+        {
+            link.SendBurst(packets.BeforeSync);
 
-        // The card latches when sync arrives. A sync that follows the last row too
-        // closely can land before that row is stored, and the panel then lights only part way.
-        WaitMicroseconds(1000);
-        link.SendBurst(packets.Sync);
+            // The card latches when sync arrives. A sync that follows the last row too
+            // closely can land before that row is stored, and the panel then lights only part way.
+            // A short pause after sync keeps the next frame from starting while that latch is still happening.
+            WaitMicroseconds(2000);
+            link.SendBurst(packets.Sync);
+            WaitMicroseconds(1000);
+        }
 
         var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         lock (_gate)
@@ -483,6 +566,8 @@ public sealed class PlayerEngine : IDisposable
             _frame = PanelMedia.Compose(_imagePixels, _sourceWidth, _sourceHeight, Width, Height, _layout, FitMode);
         else if (_mediaKind == "video" && _videoFrame is not null)
             _frame = PanelMedia.Compose(_videoFrame, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
+        else if (_patternName is not null)
+            _frame = Patterns.Render(_patternName, Width, Height);
         else
             _frame = new byte[Width * Height * 3];
         return true;
@@ -535,10 +620,26 @@ public sealed class PlayerEngine : IDisposable
         _videoFrame = null;
     }
 
+    private void SendMappingLocked()
+    {
+        if (_link is null || Simulating || _placements.Count == 0)
+            return;
+
+        var (wallWidth, wallHeight) = WallMap.Size(_placements);
+        lock (_sendGate)
+        {
+            foreach (var card in _placements)
+                _link.Send(Protocol.LayoutFrame(card.Index, card.Width, card.Height, card.X, card.Y, wallWidth, wallHeight));
+        }
+    }
+
     private void CloseLink()
     {
-        _link?.Dispose();
-        _link = null;
+        lock (_sendGate)
+        {
+            _link?.Dispose();
+            _link = null;
+        }
     }
 
     private List<ReceiverInfo> Probe(IFrameLink link)

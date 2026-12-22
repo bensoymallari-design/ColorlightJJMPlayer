@@ -31,6 +31,7 @@ public static class Protocol
     public static readonly string[] ColorOrders = ["RGB", "BGR", "GRB", "RBG", "GBR", "BRG"];
 
     public const byte TypeSync = 0x01;
+    public const byte TypeLayout = 0x02;
     public const byte TypeDiscover = 0x07;
     public const byte TypeResponse = 0x08;
     public const byte TypeBrightness = 0x0A;
@@ -66,6 +67,23 @@ public static class Protocol
     {
         var frame = Blank(284, TypeDiscover);
         frame[16] = (byte)(cardIndex & 0xFF);
+        return frame;
+    }
+
+    /// <summary>
+    /// Tells one receiving card its size and where that card sits on the wall.
+    /// Every card hears the same pixel rows and keeps only its own rectangle.
+    /// </summary>
+    public static byte[] LayoutFrame(int cardIndex, int width, int height, int x, int y, int wallWidth, int wallHeight)
+    {
+        var frame = Blank(112, TypeLayout);
+        WriteUInt16(frame, 14, cardIndex);
+        WriteUInt16(frame, 20, width);
+        WriteUInt16(frame, 22, height);
+        WriteUInt16(frame, 26, x);
+        WriteUInt16(frame, 28, y);
+        WriteUInt16(frame, 30, wallWidth);
+        WriteUInt16(frame, 32, wallHeight);
         return frame;
     }
 
@@ -180,4 +198,11 @@ public static class Protocol
 
     private static uint ReadUInt32(ReadOnlySpan<byte> data, int offset) =>
         (uint)((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]);
+
+    private static void WriteUInt16(byte[] frame, int offset, int value)
+    {
+        var clamped = Math.Clamp(value, 0, 65535);
+        frame[offset] = (byte)((clamped >> 8) & 0xFF);
+        frame[offset + 1] = (byte)(clamped & 0xFF);
+    }
 }
