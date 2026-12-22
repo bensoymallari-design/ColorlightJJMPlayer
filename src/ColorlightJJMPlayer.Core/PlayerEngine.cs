@@ -349,8 +349,19 @@ public sealed class PlayerEngine : IDisposable
 
     private void ReadVideo(VideoDecoder decoder, CancellationToken token)
     {
+        // ffmpeg writes decoded frames as fast as this process reads them.
+        // Showing each frame as soon as it arrives races through the clip, so
+        // the picture looks like it is on fast forward. Hold each frame for
+        // one output interval and the clip keeps its normal duration.
+        var clock = Stopwatch.StartNew();
+        var shown = 0;
+        var fps = Math.Max(1, decoder.FramesPerSecond);
+
         while (!token.IsCancellationRequested)
         {
+            if (shown > 0 && !WaitForVideoFrame(clock, shown, fps, token))
+                return;
+
             byte[]? next;
             try
             {
@@ -380,7 +391,22 @@ public sealed class PlayerEngine : IDisposable
                 _videoFrame = next;
                 _frame = PanelMedia.Compose(next, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
             }
+
+            shown++;
         }
+    }
+
+    private static bool WaitForVideoFrame(Stopwatch clock, int shown, int fps, CancellationToken token)
+    {
+        var due = shown * Stopwatch.Frequency / (double)fps;
+        var now = clock.ElapsedTicks;
+        if (now >= due)
+            return !token.IsCancellationRequested;
+
+        var remainingMs = (due - now) * 1000.0 / Stopwatch.Frequency;
+        if (remainingMs >= 1)
+            token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(remainingMs));
+        return !token.IsCancellationRequested;
     }
 
     private void SendCurrent()

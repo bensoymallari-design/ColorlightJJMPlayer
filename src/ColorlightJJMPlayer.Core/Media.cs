@@ -211,6 +211,7 @@ public sealed class VideoDecoder : IDisposable
 
     public int Width { get; }
     public int Height { get; }
+    public int FramesPerSecond { get; }
 
     public VideoDecoder(string path, int fps, bool loop)
     {
@@ -220,6 +221,7 @@ public sealed class VideoDecoder : IDisposable
         var size = PanelMedia.ProbeVideo(path);
         Width = size.Width;
         Height = size.Height;
+        FramesPerSecond = Math.Max(1, fps);
         _frameBytes = Width * Height * 3;
         var loopArg = loop ? "-stream_loop -1 " : "";
         _process = new Process
@@ -227,7 +229,7 @@ public sealed class VideoDecoder : IDisposable
             StartInfo = new ProcessStartInfo
             {
                 FileName = "ffmpeg",
-                Arguments = $"-hide_banner -loglevel error {loopArg}-i \"{path}\" -an -vf \"scale={Width}:{Height},fps={fps}\" -f rawvideo -pix_fmt rgb24 -",
+                Arguments = $"-hide_banner -loglevel error {loopArg}-i \"{path}\" -an -vf \"scale={Width}:{Height},fps={FramesPerSecond}\" -f rawvideo -pix_fmt rgb24 -",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false

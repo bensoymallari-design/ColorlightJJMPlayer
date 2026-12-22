@@ -260,6 +260,57 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void VideoKeepsItsNormalDuration()
+    {
+        if (!PanelMedia.FfmpegAvailable())
+            return;
+
+        var path = Path.Combine(Path.GetTempPath(), $"panel-video-speed-{Guid.NewGuid():N}.mp4");
+        using (var ffmpeg = Process.Start(new ProcessStartInfo
+        {
+            FileName = "ffmpeg",
+            Arguments = $"-y -f lavfi -i color=c=red:s=64x32:rate=10:d=1 -f lavfi -i color=c=blue:s=64x32:rate=10:d=1 -filter_complex concat=n=2:v=1:a=0 -pix_fmt yuv420p \"{path}\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        }))
+        {
+            ffmpeg!.WaitForExit(10000);
+            Assert.Equal(0, ffmpeg.ExitCode);
+        }
+
+        try
+        {
+            using var engine = new PlayerEngine();
+            engine.Discover("", simulate: true);
+            engine.Configure(fps: 10, duplicate: false);
+            engine.ShowVideo(path, loop: false, mode: "stretch");
+
+            var readyBy = DateTime.UtcNow.AddSeconds(2);
+            while (engine.CopyFrame().All(value => value == 0) && DateTime.UtcNow < readyBy)
+                Thread.Sleep(20);
+
+            Thread.Sleep(400);
+            Assert.Equal("Video", engine.Source);
+            var early = engine.CopyFrame();
+            Assert.True(early[0] > early[2], "The first second of the clip should still be red.");
+
+            Thread.Sleep(1000);
+            Assert.Equal("Video", engine.Source);
+            var later = engine.CopyFrame();
+            Assert.True(later[2] > later[0], "The second second of the clip should be blue.");
+
+            Thread.Sleep(1200);
+            Assert.Equal("Video ended", engine.Source);
+            engine.StopOutput();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void SameSizeConfigureKeepsTheCurrentPicture()
     {
         using var engine = new PlayerEngine();
