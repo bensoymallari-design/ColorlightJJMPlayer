@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly PlayerEngine _engine = new();
     private readonly DispatcherTimer _timer;
     private WriteableBitmap? _preview;
+    private bool _syncingLayout;
 
     public MainWindow()
     {
@@ -46,6 +47,17 @@ public partial class MainWindow : Window
         FitBox.SelectionChanged += (_, _) => Run(() => _engine.SetFit(SelectedFit()));
         WidthBox.ValueChanged += (_, _) => Run(ApplySettings);
         HeightBox.ValueChanged += (_, _) => Run(ApplySettings);
+        SnapBox.IsCheckedChanged += (_, _) => PreviewSurface.SnapEnabled = SnapBox.IsChecked == true;
+        PreviewSurface.SnapEnabled = true;
+        PreviewSurface.LayoutChanged += layout => Run(() =>
+        {
+            _engine.SetMediaLayout(layout);
+            SyncLayoutBoxes();
+        });
+        MediaXBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
+        MediaYBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
+        MediaWidthBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
+        MediaHeightBox.ValueChanged += (_, _) => ApplyLayoutBoxes();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (_, _) => RefreshView();
         _timer.Start();
@@ -186,7 +198,66 @@ public partial class MainWindow : Window
             : string.Join(Environment.NewLine, _engine.Cards.Select(card => card.Label));
         if (!string.IsNullOrWhiteSpace(_engine.LastError))
             ErrorText.Text = _engine.LastError;
+        if (!LayoutBoxFocused())
+            SyncLayoutBoxes();
+        else
+            SyncPreviewLayout();
         UpdatePreview();
+    }
+
+    private bool LayoutBoxFocused() =>
+        MediaXBox.IsFocused || MediaYBox.IsFocused || MediaWidthBox.IsFocused || MediaHeightBox.IsFocused;
+
+    private void SyncPreviewLayout()
+    {
+        PreviewSurface.Interactive = _engine.CanEditLayout;
+        PreviewSurface.SnapEnabled = SnapBox.IsChecked == true;
+        PreviewSurface.PanelWidth = _engine.Width;
+        PreviewSurface.PanelHeight = _engine.Height;
+        PreviewSurface.Layout = _engine.MediaLayout;
+    }
+
+    private void ApplyLayoutBoxes()
+    {
+        if (_syncingLayout || !_engine.CanEditLayout)
+            return;
+        Run(() =>
+        {
+            _engine.SetMediaLayout(new PanelRect(
+                (int)(MediaXBox.Value ?? 0),
+                (int)(MediaYBox.Value ?? 0),
+                (int)(MediaWidthBox.Value ?? 1),
+                (int)(MediaHeightBox.Value ?? 1)));
+            SyncLayoutBoxes();
+        });
+    }
+
+    private void SyncLayoutBoxes()
+    {
+        var editable = _engine.CanEditLayout;
+        var layout = _engine.MediaLayout;
+        _syncingLayout = true;
+        MediaXBox.IsEnabled = editable;
+        MediaYBox.IsEnabled = editable;
+        MediaWidthBox.IsEnabled = editable;
+        MediaHeightBox.IsEnabled = editable;
+        MediaXBox.Maximum = Math.Max(0, _engine.Width - 1);
+        MediaYBox.Maximum = Math.Max(0, _engine.Height - 1);
+        MediaWidthBox.Maximum = _engine.Width;
+        MediaHeightBox.Maximum = _engine.Height;
+        MediaXBox.Value = layout.X;
+        MediaYBox.Value = layout.Y;
+        MediaWidthBox.Value = layout.Width;
+        MediaHeightBox.Value = layout.Height;
+        _syncingLayout = false;
+        PreviewSurface.Interactive = editable;
+        PreviewSurface.SnapEnabled = SnapBox.IsChecked == true;
+        PreviewSurface.PanelWidth = _engine.Width;
+        PreviewSurface.PanelHeight = _engine.Height;
+        PreviewSurface.Layout = layout;
+        LayoutHint.Text = editable
+            ? $"Picture {layout.Width} × {layout.Height} at {layout.X},{layout.Y}. Drag to move, drag a handle to resize, hold Shift to keep the shape. Edges and the center snap."
+            : "Drag a side edge to resize this preview. Open an image or video, then drag it to move and drag a handle to resize.";
     }
 
     private void UpdatePreview()
@@ -198,7 +269,7 @@ public partial class MainWindow : Window
         {
             _preview?.Dispose();
             _preview = new WriteableBitmap(new Avalonia.PixelSize(width, height), new Avalonia.Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-            PreviewImage.Source = _preview;
+            PreviewSurface.Frame = _preview;
         }
 
         using var buffer = _preview.Lock();
@@ -219,5 +290,8 @@ public partial class MainWindow : Window
                 }
             }
         }
+
+        PreviewSurface.Frame = _preview;
+        PreviewSurface.InvalidateVisual();
     }
 }

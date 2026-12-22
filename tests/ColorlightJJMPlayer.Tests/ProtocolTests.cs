@@ -119,6 +119,82 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ContainPresetCentersAWidePictureOnATallPanel()
+    {
+        var layout = PanelLayout.Preset("contain", 640, 360, 192, 512);
+        Assert.Equal(192, layout.Width);
+        Assert.Equal(108, layout.Height);
+        Assert.Equal(0, layout.X);
+        Assert.Equal(202, layout.Y);
+    }
+
+    [Fact]
+    public void MoveSnapsToThePanelEdgeAndCenter()
+    {
+        var nearLeft = PanelLayout.SnapMove(new PanelRect(3, 20, 40, 20), 128, 64, 4);
+        Assert.Equal(0, nearLeft.Rect.X);
+        Assert.Contains(nearLeft.Guides, guide => guide.Vertical && guide.Position == 0);
+
+        var nearCenter = PanelLayout.SnapMove(new PanelRect(42, 22, 40, 20), 128, 64, 4);
+        Assert.Equal(44, nearCenter.Rect.X);
+        Assert.Contains(nearCenter.Guides, guide => guide.Vertical && guide.Position == 64);
+    }
+
+    [Fact]
+    public void ResizeSnapsTheMovingEdgeToThePanel()
+    {
+        var snapped = PanelLayout.SnapResize(new PanelRect(10, 8, 114, 40), ResizeHandle.East, 128, 64, 5);
+        Assert.Equal(128, snapped.Rect.Right);
+        Assert.Contains(snapped.Guides, guide => guide.Vertical && guide.Position == 128);
+    }
+
+    [Fact]
+    public void ComposePlacesThePictureInsideTheLayoutBox()
+    {
+        var source = new byte[8 * 8 * 3];
+        for (var i = 0; i < source.Length; i += 3)
+        {
+            source[i] = 20;
+            source[i + 1] = 180;
+            source[i + 2] = 40;
+        }
+
+        var frame = PanelMedia.Compose(source, 8, 8, 32, 16, new PanelRect(4, 2, 8, 6), "stretch");
+        Assert.Equal(0, frame[0]);
+        var inside = ((2 * 32) + 4) * 3;
+        Assert.Equal(20, frame[inside]);
+        Assert.Equal(180, frame[inside + 1]);
+        var outside = ((2 * 32) + 12) * 3;
+        Assert.Equal(0, frame[outside]);
+    }
+
+    [Fact]
+    public void MovingAnImageUpdatesThePanelFrame()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"panel-layout-{Guid.NewGuid():N}.bmp");
+        WriteSolidBmp(path, 16, 16, 30, 160, 220);
+        try
+        {
+            using var engine = new PlayerEngine();
+            engine.Discover("", simulate: true);
+            engine.ShowImage(path, "stretch");
+            engine.SetMediaLayout(new PanelRect(8, 4, 20, 12));
+            var frame = engine.CopyFrame();
+            Assert.Equal(new PanelRect(8, 4, 20, 12), engine.MediaLayout);
+            Assert.Equal(0, frame[0]);
+            var inside = ((4 * engine.Width) + 8) * 3;
+            Assert.Equal(30, frame[inside]);
+            Assert.Equal(160, frame[inside + 1]);
+            Assert.Equal(220, frame[inside + 2]);
+            engine.StopOutput();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void SameSizeConfigureKeepsTheCurrentPicture()
     {
         using var engine = new PlayerEngine();
@@ -169,5 +245,38 @@ public class ProtocolTests
         Assert.Equal(128, info.Width);
         Assert.Equal(64, info.Height);
         Assert.Equal("10.16", info.Firmware);
+    }
+
+    private static void WriteSolidBmp(string path, int width, int height, byte r, byte g, byte b)
+    {
+        var stride = (width * 3 + 3) & ~3;
+        var pixels = stride * height;
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream);
+        writer.Write((byte)'B');
+        writer.Write((byte)'M');
+        writer.Write(54 + pixels);
+        writer.Write(0);
+        writer.Write(54);
+        writer.Write(40);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write((short)1);
+        writer.Write((short)24);
+        writer.Write(0);
+        writer.Write(pixels);
+        writer.Write(0);
+        writer.Write(0);
+        writer.Write(0);
+        writer.Write(0);
+        var row = new byte[stride];
+        for (var x = 0; x < width; x++)
+        {
+            row[x * 3] = b;
+            row[x * 3 + 1] = g;
+            row[x * 3 + 2] = r;
+        }
+        for (var y = 0; y < height; y++)
+            writer.Write(row);
     }
 }

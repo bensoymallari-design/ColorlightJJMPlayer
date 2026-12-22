@@ -15,6 +15,13 @@ public sealed class PlayerEngine : IDisposable
     private string? _mediaPath;
     private string _mediaKind = "";
     private bool _videoLoop = true;
+    private byte[]? _imagePixels;
+    private int _sourceWidth;
+    private int _sourceHeight;
+    private byte[]? _videoFrame;
+    private int _videoWidth;
+    private int _videoHeight;
+    private PanelRect _layout = new(0, 0, 128, 64);
 
     public bool Connected { get; private set; }
     public bool Simulating { get; private set; }
@@ -26,6 +33,14 @@ public sealed class PlayerEngine : IDisposable
     public int Fps { get; private set; } = 20;
     public bool Duplicate { get; private set; } = true;
     public string FitMode { get; private set; } = "cover";
+    public PanelRect MediaLayout
+    {
+        get { lock (_gate) return _layout; }
+    }
+    public bool CanEditLayout
+    {
+        get { lock (_gate) return _mediaKind is "image" or "video"; }
+    }
     public string Source { get; private set; } = "Idle";
     public bool Sending { get; private set; }
     public int FramesSent { get; private set; }
@@ -125,15 +140,30 @@ public sealed class PlayerEngine : IDisposable
         }
 
         if (resized)
-            ReloadMedia();
+            RefitMedia();
     }
 
     public void SetFit(string mode)
     {
         var fit = NormalizeFit(mode);
         lock (_gate)
+        {
             FitMode = fit;
-        ReloadMedia();
+            if (_mediaKind is "image" or "video")
+                _layout = PanelLayout.Preset(fit, _sourceWidth, _sourceHeight, Width, Height);
+        }
+        ComposeMedia();
+    }
+
+    public void SetMediaLayout(PanelRect layout)
+    {
+        lock (_gate)
+        {
+            if (_mediaKind is not "image" and not "video")
+                return;
+            _layout = PanelLayout.Clamp(layout, Width, Height);
+        }
+        ComposeMedia();
     }
 
     public void ShowPattern(string name)
@@ -141,8 +171,10 @@ public sealed class PlayerEngine : IDisposable
         lock (_gate)
         {
             CloseVideoLocked();
+            ClearMediaLocked();
             _mediaPath = null;
             _mediaKind = "";
+            _layout = new PanelRect(0, 0, Width, Height);
             _frame = Patterns.Render(name, Width, Height);
             Source = $"Pattern · {name}";
         }
@@ -151,20 +183,18 @@ public sealed class PlayerEngine : IDisposable
 
     public void ShowImage(string path, string mode)
     {
-        int width, height;
-        lock (_gate)
-        {
-            width = Width;
-            height = Height;
-        }
-        var frame = PanelMedia.FitImage(path, width, height, mode);
+        var image = PanelMedia.LoadImage(path);
         lock (_gate)
         {
             CloseVideoLocked();
             _mediaPath = path;
             _mediaKind = "image";
             FitMode = NormalizeFit(mode);
-            _frame = frame;
+            _imagePixels = image.Data;
+            _sourceWidth = image.Width;
+            _sourceHeight = image.Height;
+            _layout = PanelLayout.Preset(FitMode, _sourceWidth, _sourceHeight, Width, Height);
+            _frame = PanelMedia.Compose(_imagePixels, _sourceWidth, _sourceHeight, Width, Height, _layout, FitMode);
             Source = "Image";
         }
         EnsureOutput();
@@ -179,7 +209,15 @@ public sealed class PlayerEngine : IDisposable
             _mediaKind = "video";
             _videoLoop = loop;
             FitMode = NormalizeFit(mode);
-            _video = new VideoDecoder(path, Width, Height, Fps, loop, mode);
+            _imagePixels = null;
+            _video = new VideoDecoder(path, Fps, loop);
+            _videoWidth = _video.Width;
+            _videoHeight = _video.Height;
+            _sourceWidth = _videoWidth;
+            _sourceHeight = _videoHeight;
+            _videoFrame = null;
+            _layout = PanelLayout.Preset(FitMode, _sourceWidth, _sourceHeight, Width, Height);
+            _frame = new byte[Width * Height * 3];
             Source = "Video";
         }
         EnsureOutput();
@@ -295,7 +333,8 @@ public sealed class PlayerEngine : IDisposable
                 }
                 else
                 {
-                    _frame = next;
+                    _videoFrame = next;
+                    _frame = PanelMedia.Compose(next, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
                 }
             }
         }
@@ -361,34 +400,46 @@ public sealed class PlayerEngine : IDisposable
         if (width == Width && height == Height && _frame.Length == width * height * 3)
             return false;
 
+        var oldWidth = Width;
+        var oldHeight = Height;
         Width = width;
         Height = height;
         _frame = new byte[Width * Height * 3];
+        if (_mediaKind is "image" or "video")
+            _layout = PanelLayout.ScaleToPanel(_layout, oldWidth, oldHeight, Width, Height);
+        else
+            _layout = new PanelRect(0, 0, Width, Height);
         return true;
     }
 
-    private void ReloadMedia()
+    private void RefitMedia()
     {
-        string? path;
         string kind;
-        string fit;
-        bool loop;
-        bool connected;
+        lock (_gate)
+            kind = _mediaKind;
+        if (kind is "image" or "video")
+            ComposeMedia();
+    }
+
+    private void ComposeMedia()
+    {
         lock (_gate)
         {
-            path = _mediaPath;
-            kind = _mediaKind;
-            fit = FitMode;
-            loop = _videoLoop;
-            connected = Connected;
+            if (_mediaKind == "image" && _imagePixels is not null)
+                _frame = PanelMedia.Compose(_imagePixels, _sourceWidth, _sourceHeight, Width, Height, _layout, FitMode);
+            else if (_mediaKind == "video" && _videoFrame is not null)
+                _frame = PanelMedia.Compose(_videoFrame, _videoWidth, _videoHeight, Width, Height, _layout, FitMode);
         }
+    }
 
-        if (!connected || path is null)
-            return;
-        if (kind == "image")
-            ShowImage(path, fit);
-        else if (kind == "video")
-            ShowVideo(path, loop, fit);
+    private void ClearMediaLocked()
+    {
+        _imagePixels = null;
+        _videoFrame = null;
+        _sourceWidth = 0;
+        _sourceHeight = 0;
+        _videoWidth = 0;
+        _videoHeight = 0;
     }
 
     private static string NormalizeFit(string mode) => mode switch
@@ -402,6 +453,7 @@ public sealed class PlayerEngine : IDisposable
     {
         _video?.Dispose();
         _video = null;
+        _videoFrame = null;
     }
 
     private void CloseLink()

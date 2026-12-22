@@ -28,9 +28,60 @@ public static class PanelMedia
 
     public static byte[] FitImage(string path, int width, int height, string mode)
     {
+        var image = LoadImage(path);
+        return Fit(image.Data, image.Width, image.Height, width, height, mode);
+    }
+
+    public static (byte[] Data, int Width, int Height) LoadImage(string path)
+    {
         using var stream = File.OpenRead(path);
         var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlue);
-        return Fit(image.Data, image.Width, image.Height, width, height, mode);
+        return (image.Data, image.Width, image.Height);
+    }
+
+    public static byte[] Compose(byte[] source, int sourceWidth, int sourceHeight, int panelWidth, int panelHeight, PanelRect layout, string mode)
+    {
+        layout = PanelLayout.Clamp(layout, panelWidth, panelHeight);
+        var fitted = Fit(source, sourceWidth, sourceHeight, layout.Width, layout.Height, mode);
+        if (layout.Fills(panelWidth, panelHeight))
+            return fitted;
+
+        var canvas = new byte[panelWidth * panelHeight * 3];
+        for (var y = 0; y < layout.Height; y++)
+        {
+            var destY = layout.Y + y;
+            if (destY < 0 || destY >= panelHeight)
+                continue;
+            var destX = Math.Max(0, layout.X);
+            var srcX = Math.Max(0, -layout.X);
+            var copyWidth = Math.Min(layout.Width - srcX, panelWidth - destX);
+            if (copyWidth <= 0)
+                continue;
+            Buffer.BlockCopy(fitted, (y * layout.Width + srcX) * 3, canvas, (destY * panelWidth + destX) * 3, copyWidth * 3);
+        }
+
+        return canvas;
+    }
+
+    public static (int Width, int Height) ProbeVideo(string path)
+    {
+        var probed = ReadProbe(path);
+        if (probed.Width > 0 && probed.Height > 0)
+            return LimitDecodeSize(probed.Width, probed.Height);
+
+        throw new InvalidOperationException("Could not read the video size. Check that ffmpeg can open this file.");
+    }
+
+    public static (int Width, int Height) LimitDecodeSize(int width, int height, int maxSide = 1920)
+    {
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        var longest = Math.Max(width, height);
+        if (longest <= maxSide)
+            return (width, height);
+
+        var scale = maxSide / (double)longest;
+        return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
     }
 
     public static byte[] Fit(byte[] source, int sourceWidth, int sourceHeight, int width, int height, string mode)
@@ -95,6 +146,62 @@ public static class PanelMedia
 
         return output;
     }
+
+    private static (int Width, int Height) ReadProbe(string path)
+    {
+        var fromProbe = RunCapture("ffprobe", $"-v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x \"{path}\"");
+        var parsed = ParseSize(fromProbe);
+        if (parsed.Width > 0)
+            return parsed;
+
+        var fromFfmpeg = RunCapture("ffmpeg", $"-hide_banner -i \"{path}\"");
+        return ParseSize(fromFfmpeg);
+    }
+
+    private static (int Width, int Height) ParseSize(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return (0, 0);
+
+        foreach (var line in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = line.Trim();
+            var parts = trimmed.Split('x');
+            if (parts.Length == 2 && int.TryParse(parts[0], out var width) && int.TryParse(parts[1], out var height) && width > 0 && height > 0)
+                return (width, height);
+
+            var match = System.Text.RegularExpressions.Regex.Match(trimmed, @"(\d{2,5})x(\d{2,5})");
+            if (match.Success)
+                return (int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value));
+        }
+
+        return (0, 0);
+    }
+
+    private static string RunCapture(string fileName, string arguments)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            });
+            if (process is null)
+                return "";
+            var output = process.StandardOutput.ReadToEnd();
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit(5000);
+            return string.IsNullOrWhiteSpace(output) ? error : output + "\n" + error;
+        }
+        catch
+        {
+            return "";
+        }
+    }
 }
 
 public sealed class VideoDecoder : IDisposable
@@ -102,31 +209,36 @@ public sealed class VideoDecoder : IDisposable
     private readonly Process _process;
     private readonly int _frameBytes;
 
-    public VideoDecoder(string path, int width, int height, int fps, bool loop, string mode)
+    public int Width { get; }
+    public int Height { get; }
+
+    public VideoDecoder(string path, int fps, bool loop)
     {
         if (!PanelMedia.FfmpegAvailable())
             throw new InvalidOperationException("Video playback needs ffmpeg installed and available on the PATH.");
 
-        _frameBytes = width * height * 3;
-        var scale = mode switch
-        {
-            "stretch" => $"scale={width}:{height}",
-            "cover" => $"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}",
-            _ => $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
-        };
+        var size = PanelMedia.ProbeVideo(path);
+        Width = size.Width;
+        Height = size.Height;
+        _frameBytes = Width * Height * 3;
         var loopArg = loop ? "-stream_loop -1 " : "";
         _process = new Process
         {
             StartInfo = new ProcessStartInfo
             {
                 FileName = "ffmpeg",
-                Arguments = $"-hide_banner -loglevel error {loopArg}-i \"{path}\" -an -vf \"{scale},fps={fps}\" -f rawvideo -pix_fmt rgb24 -",
+                Arguments = $"-hide_banner -loglevel error {loopArg}-i \"{path}\" -an -vf \"scale={Width}:{Height},fps={fps}\" -f rawvideo -pix_fmt rgb24 -",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false
             }
         };
         _process.Start();
+        _ = Task.Run(() =>
+        {
+            try { _process.StandardError.ReadToEnd(); }
+            catch { /* The decoder is stopping. */ }
+        });
     }
 
     public byte[]? Read()
