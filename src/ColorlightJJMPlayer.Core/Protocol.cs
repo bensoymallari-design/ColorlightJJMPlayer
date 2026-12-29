@@ -24,6 +24,18 @@ public sealed record ReceiverInfo(
 
 public sealed record FramePackets(IReadOnlyList<byte[]> BeforeSync, IReadOnlyList<byte[]> Sync);
 
+/// <summary>
+/// Firmware 13 and newer expects the brightness packet and the sync packet twice.
+/// Repeating every pixel row as well is a separate choice. This 5A card holds
+/// the picture with those rows sent once.
+/// </summary>
+public enum PacketRepeat
+{
+    Off,
+    Sync,
+    All
+}
+
 public static class Protocol
 {
     public static readonly byte[] DstMac = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
@@ -90,17 +102,17 @@ public static class Protocol
     /// <summary>
     /// Packets for one picture. Rows go out first. The card latches on the sync
     /// packets, so those stay separate and are sent only after the rows have left.
-    /// Firmware 13 and newer expects each of these packets twice.
     /// </summary>
-    public static FramePackets BuildFrame(ReadOnlySpan<byte> rgb, int width, int height, int brightness, string colorOrder, bool duplicate)
+    public static FramePackets BuildFrame(ReadOnlySpan<byte> rgb, int width, int height, int brightness, string colorOrder, PacketRepeat repeat)
     {
         if (width < 1 || height < 1 || rgb.Length < width * height * 3)
             throw new ArgumentException("Frame pixels do not match the panel size.");
 
-        var repeats = duplicate ? 2 : 1;
+        var rowRepeats = repeat == PacketRepeat.All ? 2 : 1;
+        var latchRepeats = repeat == PacketRepeat.Off ? 1 : 2;
         var beforeSync = new List<byte[]>();
         var bright = BrightnessFrame(brightness);
-        for (var i = 0; i < repeats; i++)
+        for (var i = 0; i < latchRepeats; i++)
             beforeSync.Add(bright);
 
         var rowBytes = width * 3;
@@ -108,17 +120,20 @@ public static class Protocol
         {
             foreach (var packet in PixelFrames(row, rgb.Slice(row * rowBytes, rowBytes), colorOrder))
             {
-                for (var i = 0; i < repeats; i++)
+                for (var i = 0; i < rowRepeats; i++)
                     beforeSync.Add(packet);
             }
         }
 
         var sync = SyncFrame(brightness);
-        var syncPackets = new List<byte[]>(repeats);
-        for (var i = 0; i < repeats; i++)
+        var syncPackets = new List<byte[]>(latchRepeats);
+        for (var i = 0; i < latchRepeats; i++)
             syncPackets.Add(sync);
         return new FramePackets(beforeSync, syncPackets);
     }
+
+    public static PacketRepeat RepeatForFirmware(int firmwareMajor) =>
+        firmwareMajor >= 13 ? PacketRepeat.Sync : PacketRepeat.Off;
 
     public static List<byte[]> PixelFrames(int row, ReadOnlySpan<byte> pixels, string colorOrder)
     {

@@ -121,7 +121,14 @@
               <ComboBoxItem>40</ComboBoxItem>
               <ComboBoxItem>60</ComboBoxItem>
             </ComboBox>
-            <CheckBox x:Name="DuplicateBox" Content="Repeat packets (firmware 13+)" IsChecked="False" />
+            <TextBlock Text="Packet repeat" Foreground="#9AABBD" />
+            <ComboBox x:Name="RepeatBox" HorizontalAlignment="Stretch" SelectedIndex="0">
+              <ComboBoxItem Tag="off">Off</ComboBoxItem>
+              <ComboBoxItem Tag="sync">Sync and brightness</ComboBoxItem>
+              <ComboBoxItem Tag="all">All packets</ComboBoxItem>
+            </ComboBox>
+            <TextBlock TextWrapping="Wrap" Foreground="#9AABBD" FontSize="12"
+                       Text="Firmware 13 and newer needs sync sent twice. On this 5A card, leave pixel rows unrepeated." />
             <TextBlock x:Name="BrightnessLabel" Text="Brightness 180" Foreground="#9AABBD" />
             <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="255" Value="180" />
             <WrapPanel>
