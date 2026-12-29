@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private bool _syncingCards;
     private bool _syncingSize;
     private bool _syncingConnection;
+    private bool _syncingRepeat;
     private string _cardMapSignature = "";
 
     public MainWindow()
@@ -42,7 +43,12 @@ public partial class MainWindow : Window
             var fpsText = (FpsBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "20";
             _engine.Configure(fps: int.Parse(fpsText));
         });
-        DuplicateBox.IsCheckedChanged += (_, _) => Run(() => _engine.Configure(duplicate: DuplicateBox.IsChecked == true));
+        RepeatBox.SelectionChanged += (_, _) =>
+        {
+            if (_syncingRepeat)
+                return;
+            Run(() => _engine.Configure(repeat: SelectedRepeat()));
+        };
         ColorBox.SelectionChanged += (_, _) => Run(() =>
         {
             var color = (ColorBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "RGB";
@@ -93,6 +99,7 @@ public partial class MainWindow : Window
         var iface = InterfaceBox.SelectedItem as InterfaceInfo;
         _engine.Discover(iface?.Name ?? "", simulate: false);
         ShowDiscoveredSize();
+        SyncRepeatBox();
         ResetConnectionControls();
         RebuildCardMap();
     });
@@ -102,6 +109,7 @@ public partial class MainWindow : Window
         ApplySettings();
         _engine.Discover("", simulate: true);
         ShowDiscoveredSize();
+        SyncRepeatBox();
         ResetConnectionControls();
         RebuildCardMap();
     });
@@ -117,6 +125,7 @@ public partial class MainWindow : Window
         _syncingConnection = false;
         _engine.ArrangeCards("snake", 2);
         ShowDiscoveredSize();
+        SyncRepeatBox();
         RebuildCardMap();
     });
 
@@ -162,6 +171,25 @@ public partial class MainWindow : Window
 
     private void OnStop(object? sender, RoutedEventArgs e) => Run(() => _engine.StopOutput());
 
+    private PacketRepeat SelectedRepeat() => (RepeatBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() switch
+    {
+        "sync" => PacketRepeat.Sync,
+        "all" => PacketRepeat.All,
+        _ => PacketRepeat.Off
+    };
+
+    private void SyncRepeatBox()
+    {
+        _syncingRepeat = true;
+        RepeatBox.SelectedIndex = _engine.Repeat switch
+        {
+            PacketRepeat.Sync => 1,
+            PacketRepeat.All => 2,
+            _ => 0
+        };
+        _syncingRepeat = false;
+    }
+
     private void ShowDiscoveredSize()
     {
         if (_engine.Cards.Count == 0)
@@ -182,7 +210,7 @@ public partial class MainWindow : Window
             brightness: (int)BrightnessSlider.Value,
             colorOrder: color,
             fps: int.Parse(fpsText),
-            duplicate: DuplicateBox.IsChecked == true);
+            repeat: SelectedRepeat());
     }
 
     private string SelectedFit() => (FitBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "contain";

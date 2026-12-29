@@ -354,7 +354,7 @@ public class ProtocolTests
         {
             using var engine = new PlayerEngine();
             engine.Discover("", simulate: true);
-            engine.Configure(fps: 20, duplicate: false);
+            engine.Configure(fps: 20, repeat: PacketRepeat.Off);
             engine.ShowPattern("red");
             engine.ShowVideo(path, loop: true, mode: "stretch");
             Thread.Sleep(700);
@@ -446,7 +446,7 @@ public class ProtocolTests
         {
             using var engine = new PlayerEngine();
             engine.Discover("", simulate: true);
-            engine.Configure(fps: 10, duplicate: false);
+            engine.Configure(fps: 10, repeat: PacketRepeat.Off);
             engine.ShowVideo(path, loop: false, mode: "stretch");
 
             var readyBy = DateTime.UtcNow.AddSeconds(2);
@@ -489,7 +489,7 @@ public class ProtocolTests
     public void FrameRepeatsRowsAndKeepsSyncLast()
     {
         var pixels = new byte[4 * 2 * 3];
-        var plain = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", duplicate: false);
+        var plain = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", PacketRepeat.Off);
         Assert.Equal(3, plain.BeforeSync.Count);
         Assert.Single(plain.Sync);
         Assert.Equal(0x0A, plain.BeforeSync[0][12]);
@@ -498,11 +498,32 @@ public class ProtocolTests
         Assert.Equal(1, plain.BeforeSync[2][14]);
         Assert.Equal(0x01, plain.Sync[0][12]);
 
-        var repeated = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", duplicate: true);
+        var latched = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", PacketRepeat.Sync);
+        Assert.Equal(4, latched.BeforeSync.Count);
+        Assert.Equal(2, latched.Sync.Count);
+        Assert.Equal(0x0A, latched.BeforeSync[0][12]);
+        Assert.Equal(latched.BeforeSync[0], latched.BeforeSync[1]);
+        Assert.Equal(0x55, latched.BeforeSync[2][12]);
+        Assert.Equal(0x55, latched.BeforeSync[3][12]);
+        Assert.Equal(latched.Sync[0], latched.Sync[1]);
+
+        var repeated = Protocol.BuildFrame(pixels, 4, 2, 40, "RGB", PacketRepeat.All);
         Assert.Equal(6, repeated.BeforeSync.Count);
         Assert.Equal(2, repeated.Sync.Count);
         Assert.Equal(repeated.BeforeSync[2], repeated.BeforeSync[3]);
         Assert.Equal(repeated.Sync[0], repeated.Sync[1]);
+    }
+
+    [Fact]
+    public void NewerFirmwareRepeatsSyncWithoutRepeatingRows()
+    {
+        Assert.Equal(PacketRepeat.Off, Protocol.RepeatForFirmware(10));
+        Assert.Equal(PacketRepeat.Sync, Protocol.RepeatForFirmware(13));
+        Assert.Equal(PacketRepeat.Sync, Protocol.RepeatForFirmware(17));
+
+        using var engine = new PlayerEngine();
+        engine.Discover("", simulate: true);
+        Assert.Equal(PacketRepeat.Off, engine.Repeat);
     }
 
     [Fact]

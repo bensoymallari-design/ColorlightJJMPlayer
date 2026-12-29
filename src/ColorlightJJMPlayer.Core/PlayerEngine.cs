@@ -37,7 +37,7 @@ public sealed class PlayerEngine : IDisposable
     public int Brightness { get; private set; } = 180;
     public string ColorOrder { get; private set; } = "RGB";
     public int Fps { get; private set; } = 20;
-    public bool Duplicate { get; private set; }
+    public PacketRepeat Repeat { get; private set; }
     public string FitMode { get; private set; } = "cover";
     public PanelRect MediaLayout
     {
@@ -121,8 +121,10 @@ public sealed class PlayerEngine : IDisposable
                 var height = cards.Max(card => card.Height);
                 if (width is > 0 and <= 2048 && height is > 0 and <= 2048)
                     ResizeLocked(width, height);
-                // Leave Repeat packets as the user set it. This 5A-75E holds a
-                // steady picture only when those repeated packets are off.
+                // Firmware 13 and newer, including this card's 17.72, expects
+                // the brightness packet and the sync packet twice. Pixel rows
+                // stay single: repeating those rows is what made this picture unsteady.
+                Repeat = Protocol.RepeatForFirmware(cards.Max(card => card.FirmwareMajor));
             }
 
             Source = simulate ? "Practice card ready" : cards.Count > 0 ? "Card found" : "No card answered";
@@ -133,7 +135,7 @@ public sealed class PlayerEngine : IDisposable
         return cards;
     }
 
-    public void Configure(int? width = null, int? height = null, int? brightness = null, string? colorOrder = null, int? fps = null, bool? duplicate = null)
+    public void Configure(int? width = null, int? height = null, int? brightness = null, string? colorOrder = null, int? fps = null, PacketRepeat? repeat = null)
     {
         var resized = false;
         var restartVideo = false;
@@ -156,8 +158,8 @@ public sealed class PlayerEngine : IDisposable
                 restartVideo = nextFps != Fps && _mediaKind == "video" && _mediaPath is not null;
                 Fps = nextFps;
             }
-            if (duplicate is not null)
-                Duplicate = duplicate.Value;
+            if (repeat is not null)
+                Repeat = repeat.Value;
             if (restartVideo)
                 RestartVideoLocked();
         }
@@ -516,7 +518,7 @@ public sealed class PlayerEngine : IDisposable
         byte[] frame;
         int width, height, brightness;
         string order;
-        bool duplicate;
+        PacketRepeat repeat;
         lock (_gate)
         {
             if (_link is null)
@@ -527,10 +529,10 @@ public sealed class PlayerEngine : IDisposable
             height = Height;
             brightness = Brightness;
             order = ColorOrder;
-            duplicate = Duplicate;
+            repeat = Repeat;
         }
 
-        var packets = Protocol.BuildFrame(frame, width, height, brightness, order, duplicate);
+        var packets = Protocol.BuildFrame(frame, width, height, brightness, order, repeat);
         var started = Stopwatch.GetTimestamp();
         lock (_sendGate)
         {
